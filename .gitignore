@@ -1,0 +1,32 @@
+# Data files
+*.json
+*.jsonl
+
+# Model / checkpoint dirs
+checkpoints/
+clip-vit-model/
+dinov2_features/
+projection_checkpoints/
+projection_checkpoints_v2/
+wsi-llava-model/
+
+# Data dirs
+brca_pathclaw/
+tcga_data/
+tcga_svs/
+WSI_features/
+WSI-LLaVA/
+WSI-VQA/
+
+# Results
+results_data/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Claude config
+.claude/
+
+# Git
+.git/
