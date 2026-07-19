@@ -33,7 +33,7 @@ case "$BACKEND" in
 esac
 
 # --- DPO 训练数据路径（由 run_pipeline.py --generate-dpo 生成）---
-DPO_DATA="${DPO_DATA:-./dpo_train.json}"
+DPO_DATA="${DPO_DATA:-./dpo_train_std.json}"
 
 # --- 输出目录 ---
 OUTPUT_DIR="${OUTPUT_DIR:-./output-dpo-wsi-bench-${BACKEND}}"
@@ -63,6 +63,7 @@ CUDA_VISIBLE_DEVICES=0 \
 $SWIFT_BIN/swift rlhf \
     --rlhf_type dpo \
     --model "$MODEL_PATH" \
+    --model_type llava1_6_yi \
     --dataset "$DPO_DATA" \
     --load_from_cache_file true \
     --split_dataset_ratio 0.01 \
@@ -73,13 +74,14 @@ $SWIFT_BIN/swift rlhf \
     --learning_rate 1e-5 \
     --lora_rank 8 \
     --lora_alpha 32 \
-    --target_modules all-linear \
+    --target_modules q_proj v_proj k_proj o_proj gate_proj up_proj down_proj \
     --gradient_accumulation_steps 16 \
     --eval_steps 200 \
     --save_steps 200 \
     --save_total_limit 5 \
     --logging_steps 5 \
-    --max_length 8192 \
+    --max_length 16384 \
+    --truncation_strategy delete \
     --output_dir "$OUTPUT_DIR" \
     --warmup_ratio 0.05 \
     --dataloader_num_workers 8 \

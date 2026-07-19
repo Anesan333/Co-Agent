@@ -9,73 +9,22 @@ from pathlib import Path
 from collections import defaultdict
 import torch
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Proven WSI-LLaVA inference
-from run_wsi_llava_eval import load_pt_image, generate_response
-from evaluate import (compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy)
+from src.services.llava_agents import (
+    CooperativePipelineLLaVA,
+    OmniPathologistAgentLLaVA,
+    generate_response,
+    load_pt_image,
+)
+from src.evaluation.evaluator import (compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy)
 
 MODEL_PATH = "/workspace/wph/WSI-Bench/wsi-llava-model"
 QUESTION_FILE = "questions/Test_report.jsonl"
 FEATURE_DIR = "."
 T = 0.2  # temperature
 RESULTS_DIR = "results/report_comparison"
-
-# ═══════════════════════════════════════════════════════════
-# Agent Roles — from coop_agents.py / comp_agent.py
-# ═══════════════════════════════════════════════════════════
-
-class CooperativePipeline:
-    """4-agent cooperative pipeline. Follows coop_agents.py structure."""
-
-    ROLES = {
-        "scan": "You are a pathology screening specialist. Examine this H&E-stained slide. Describe: (1) tissue type and architecture, (2) cellularity and stromal pattern, (3) any pathological abnormalities. Be factual and specific.",
-        "analysis": "You are a lesion analysis specialist. Provide detailed microscopic findings: nuclear features (size, pleomorphism, chromatin, nucleoli), cytoplasmic features, architectural pattern (solid, glandular, papillary, trabecular), mitotic activity, necrosis, desmoplasia, tumor-infiltrating lymphocytes. Use standard pathology descriptors.",
-        "diagnosis": "You are a differential diagnosis specialist. Synthesize into: (1) Most likely diagnosis with supporting features, (2) Differential diagnoses ranked by probability, (3) Key distinguishing features for each.",
-        "report": "You are a senior attending pathologist. Write a comprehensive pathology report with MICROSCOPIC DESCRIPTION and DIAGNOSIS sections. Use CAP/ASCO standard terminology. Be thorough and precise.",
-    }
-
-    def __init__(self, model, tokenizer):
-        self.model = model
-        self.tokenizer = tokenizer
-
-    def run(self, image_feat, question: str) -> str:
-        # Agent 1: Scan
-        s = generate_response(self.model, self.tokenizer,
-            self.ROLES["scan"], image_feat, max_new_tokens=200, temperature=T)
-        # Agent 2: Analysis
-        a = generate_response(self.model, self.tokenizer,
-            self.ROLES["analysis"] + f"\n\nScreening findings: {s}",
-            image_feat, max_new_tokens=250, temperature=T)
-        # Agent 3: Diagnosis
-        d = generate_response(self.model, self.tokenizer,
-            self.ROLES["diagnosis"] + f"\n\nLesion analysis: {a}",
-            image_feat, max_new_tokens=250, temperature=T)
-        # Agent 4: Report
-        r = generate_response(self.model, self.tokenizer,
-            self.ROLES["report"] + f"\n\nDiagnostic workup: {d}\n\nQuestion: {question}",
-            image_feat, max_new_tokens=400, temperature=T)
-        return r
-
-
-class OmniPathologistAgent:
-    """Single agent end-to-end. Follows comp_agent.py structure."""
-
-    ROLE = ("You are a Senior Attending Pathologist with 30 years of experience. "
-            "Provide a holistic, end-to-end diagnosis directly from the slide features. "
-            "Produce a comprehensive pathology report with MICROSCOPIC DESCRIPTION "
-            "(tissue architecture, cytologic features, stromal findings, mitotic activity, "
-            "necrosis) and DIAGNOSIS (impression with grade, subtype, differential "
-            "considerations). Use CAP/ASCO standard pathology terminology.")
-
-    def __init__(self, model, tokenizer):
-        self.model = model
-        self.tokenizer = tokenizer
-
-    def generate(self, image_feat, question: str) -> str:
-        return generate_response(self.model, self.tokenizer,
-            self.ROLE, image_feat, max_new_tokens=400, temperature=T)
-
 
 # ═══════════════════════════════════════════════════════════
 # Helpers
@@ -116,7 +65,7 @@ def run_inference(agent_or_pipeline, questions, pt_index, mode_name):
         pt = str(pt_index[ik])
         prompt = q.get("prompt", q.get("question", ""))
         try:
-            img = load_pt_image(pt)
+            img = load_pt_image(pt, allocator)
             if hasattr(agent_or_pipeline, 'generate'):
                 out = agent_or_pipeline.generate(img, prompt)
             else:
@@ -167,12 +116,24 @@ def main():
     model.eval()
     print(f"  Model loaded in {time.time() - t0:.0f}s")
 
+    # Allocator for feature selection
+    from llava.allocator import Allocator
+    allocator = Allocator(
+        num_experts=32, top_k=1, expert_capacity=64,
+        patchs_num=2048, input_dim=1024, expert_ratio=0.25,
+    ).eval()
+
+    # Build agents from unified module
+    def _gen(prompt, img, **kw):
+        return generate_response(model, tokenizer, prompt, img, **kw)
+    comp_agent = OmniPathologistAgentLLaVA(generate_fn=_gen)
+    coop_pipeline = CooperativePipelineLLaVA(generate_fn=_gen)
+
     results = {}
 
     # 3. COMP
     print("\n[3/4] Running COMP (OmniPathologistAgent — single agent)...")
     t1 = time.time()
-    comp_agent = OmniPathologistAgent(model, tokenizer)
     comp_preds = run_inference(comp_agent, questions, pt_index, "COMP")
     with open(f"{RESULTS_DIR}/comp_T02.jsonl", "w") as f:
         for p in comp_preds: f.write(json.dumps(p, ensure_ascii=False) + "\n")
@@ -183,7 +144,6 @@ def main():
     # 4. COOP
     print("\n[4/4] Running COOP (CooperativePipeline — 4 agents)...")
     t2 = time.time()
-    coop_pipeline = CooperativePipeline(model, tokenizer)
     coop_preds = run_inference(coop_pipeline, questions, pt_index, "COOP")
     with open(f"{RESULTS_DIR}/coop_T02.jsonl", "w") as f:
         for p in coop_preds: f.write(json.dumps(p, ensure_ascii=False) + "\n")

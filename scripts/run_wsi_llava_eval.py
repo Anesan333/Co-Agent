@@ -26,9 +26,14 @@ from llava.mm_utils import tokenizer_image_token, get_model_name_from_path
 from llava.allocator import Allocator
 
 # Our eval metrics
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from evaluate import (
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.evaluation.evaluator import (
     compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy,
+)
+from src.services.llava_agents import (
+    CooperativePipelineLLaVA,
+    generate_response,
+    load_pt_image,
 )
 
 # --- Allocator (feature selector) ---
@@ -36,90 +41,6 @@ allocator = Allocator(
     num_experts=32, top_k=1, expert_capacity=64,
     patchs_num=2048, input_dim=1024, expert_ratio=0.25
 ).eval()
-
-
-def load_pt_image(image_path: str) -> torch.Tensor:
-    """Load .pt feature file, run through allocator."""
-    image = torch.load(image_path, map_location="cpu", weights_only=True)
-    image, _ = allocator(image.unsqueeze(0))
-    return image.squeeze(0)
-
-
-def generate_response(model, tokenizer, prompt: str, image: torch.Tensor,
-                      temperature=0.3, max_new_tokens=300) -> str:
-    """Run WSI-LLaVA on one prompt + image feature."""
-    qs = DEFAULT_IMAGE_TOKEN + '\n' + prompt
-    conv = conv_templates["llava_v1"].copy()
-    conv.append_message(conv.roles[0], qs)
-    conv.append_message(conv.roles[1], None)
-    prompt_text = conv.get_prompt()
-
-    input_ids = tokenizer_image_token(
-        prompt_text, tokenizer, IMAGE_TOKEN_INDEX, return_tensors='pt'
-    ).unsqueeze(0).cuda()
-
-    image_tensor = image.unsqueeze(0).half().cuda()
-
-    with torch.inference_mode():
-        output_ids = model.generate(
-            input_ids,
-            images=image_tensor,
-            image_sizes=[image.size()],
-            do_sample=(temperature > 0),
-            temperature=temperature,
-            top_p=0.9,
-            num_beams=1,
-            no_repeat_ngram_size=3,
-            max_new_tokens=max_new_tokens,
-            use_cache=True,
-        )
-
-    return tokenizer.batch_decode(output_ids, skip_special_tokens=True)[0].strip()
-
-
-def cooperative_4agent(model, tokenizer, image: torch.Tensor,
-                       question: str) -> str:
-    """4-agent cooperative pipeline — optimized for report generation."""
-    T = 0.2  # lower temperature for more focused output
-
-    # Agent 1: General Scanning — concise overview
-    scan = generate_response(model, tokenizer,
-        "You are a pathology screening specialist. Examine this H&E-stained whole slide image and concisely describe: "
-        "(1) tissue type and architecture, (2) cellularity and stromal pattern, "
-        "(3) any pathological abnormalities visible. Be factual and specific.",
-        image, max_new_tokens=200, temperature=T)
-
-    # Agent 2: Lesion Analysis — focused on key features
-    analysis = generate_response(model, tokenizer,
-        f"Screening findings: {scan}\n\n"
-        "You are a lesion analysis specialist. Based on the above, provide detailed microscopic findings: "
-        "nuclear features (size, pleomorphism, chromatin, nucleoli), cytoplasmic features, "
-        "architectural pattern (solid, glandular, papillary, trabecular), "
-        "mitotic activity, necrosis, desmoplasia, and tumor-infiltrating lymphocytes. "
-        "Use standard pathology descriptors.",
-        image, max_new_tokens=250, temperature=T)
-
-    # Agent 3: Differential Diagnosis — structured reasoning
-    diag = generate_response(model, tokenizer,
-        f"Lesion analysis: {analysis}\n\n"
-        "You are a differential diagnosis specialist. Synthesize the above into: "
-        "(1) Most likely diagnosis with supporting features, "
-        "(2) Differential diagnoses ranked by probability, "
-        "(3) Key distinguishing features for each. "
-        "Provide specific tumor subtypes and grades where applicable.",
-        image, max_new_tokens=250, temperature=T)
-
-    # Agent 4: Final structured report
-    final = generate_response(model, tokenizer,
-        f"Diagnostic workup: {diag}\n\n"
-        f"Original question: {question}\n\n"
-        "You are a senior attending pathologist. Using the above analysis, write a comprehensive pathology report with: "
-        "MICROSCOPIC DESCRIPTION (tissue architecture, cytologic features, stromal findings) and "
-        "DIAGNOSIS (final impression with grade, subtype, and key prognostic indicators). "
-        "Use CAP/ASCO standard terminology. Be thorough and precise.",
-        image, max_new_tokens=400, temperature=T)
-
-    return final
 
 
 def evaluate(predictions, gt_map):
@@ -201,6 +122,11 @@ def main():
     model.eval()
     print("Model loaded.")
 
+    # Build COOP agent (for --mode coop)
+    def _gen(prompt, img, **kw):
+        return generate_response(model, tokenizer, prompt, img, **kw)
+    coop = CooperativePipelineLLaVA(generate_fn=_gen)
+
     # 2. Load questions
     with open(args.question_file) as f:
         questions = [json.loads(l) for l in f if l.strip()]
@@ -244,7 +170,7 @@ def main():
         try:
             image_feat = load_pt_image(str(pt_path))
             if args.mode == "coop":
-                output = cooperative_4agent(model, tokenizer, image_feat, prompt)
+                output = coop.run(image_feat, prompt)
             else:
                 output = generate_response(model, tokenizer, prompt, image_feat)
         except Exception as e:

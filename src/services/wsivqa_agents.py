@@ -12,7 +12,7 @@ import os
 import sys
 import torch
 
-from base import WSIVQAAgent
+from src.models.base_agent import WSIVQAAgent
 
 
 # ═══════════════════════════════════════════════════════════════════

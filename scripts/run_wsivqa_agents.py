@@ -25,9 +25,9 @@ from collections import defaultdict
 import torch
 
 # 确保可以导入 WSI-Bench 模块
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from evaluate import (
+from src.evaluation.evaluator import (
     compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy,
 )
 
@@ -152,7 +152,7 @@ def main():
     print(f"\nBuilding WSI-VQA {'CooperativePipeline' if args.mode == 'coop' else 'OmniPathologist'}...")
 
     if args.mode == "coop":
-        from wsivqa_agents import CooperativePipelineWSIVQA
+        from src.services.wsivqa_agents import CooperativePipelineWSIVQA
         pipeline = CooperativePipelineWSIVQA(
             checkpoint_path=args.checkpoint,
             ann_path=args.ann_path,
@@ -160,7 +160,7 @@ def main():
             device=args.device,
         )
     else:
-        from wsivqa_agents import OmniPathologistAgentWSIVQA
+        from src.services.wsivqa_agents import OmniPathologistAgentWSIVQA
         pipeline = OmniPathologistAgentWSIVQA.from_pretrained(
             checkpoint_path=args.checkpoint,
             ann_path=args.ann_path,

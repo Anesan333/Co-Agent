@@ -6,9 +6,9 @@ from collections import defaultdict
 
 import torch
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from base import WSIVQAAgent
-from evaluate import compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.models.base_agent import WSIVQAAgent
+from src.evaluation.evaluator import compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy
 
 CHECKPOINT = "checkpoints/model_best.pth"
 QUESTION_FILE = "questions/Test_report.jsonl"

@@ -4,11 +4,8 @@
 
 # Model / checkpoint dirs
 checkpoints/
-clip-vit-model/
 dinov2_features/
 projection_checkpoints/
-projection_checkpoints_v2/
-wsi-llava-model/
 
 # Data dirs
 brca_pathclaw/
@@ -19,6 +16,7 @@ WSI-LLaVA/
 WSI-VQA/
 
 # Results
+results/
 results_data/
 
 # Python cache
