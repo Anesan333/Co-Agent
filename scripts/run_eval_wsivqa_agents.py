@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-run_wsivqa_agents.py — 使用 WSI-VQA 模型运行 multi-agent 推理。
+run_eval_wsivqa_agents.py — 使用 WSI-VQA 模型运行 multi-agent 推理。
 
 支持模式:
   --mode coop : CooperativePipelineWSIVQA (4-agent 协作管道)
@@ -8,10 +8,10 @@ run_wsivqa_agents.py — 使用 WSI-VQA 模型运行 multi-agent 推理。
 
 用法示例:
   # 协作模式
-  python run_wsivqa_agents.py --mode coop --checkpoint checkpoints/model_best.pth --max-samples 10
+  python run_eval_wsivqa_agents.py --mode coop --checkpoint checkpoints/model_best.pth --max-samples 10
 
   # 竞争模式
-  python run_wsivqa_agents.py --mode comp --checkpoint checkpoints/model_best.pth --max-samples 10
+  python run_eval_wsivqa_agents.py --mode comp --checkpoint checkpoints/model_best.pth --max-samples 10
 """
 
 import json
@@ -20,77 +20,14 @@ import sys
 import time
 import argparse
 from pathlib import Path
-from collections import defaultdict
 
 import torch
 
 # 确保可以导入 WSI-Bench 模块
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.evaluation.evaluator import (
-    compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy,
-)
-
-
-def load_questions(filepath: str):
-    """加载 JSONL 问题文件."""
-    questions = []
-    with open(filepath, "r") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                questions.append(json.loads(line))
-    return questions
-
-
-def evaluate(predictions, gt_map):
-    """计算 BLEU-1/4, ROUGE-L, METEOR, ACC."""
-    def avg(vals):
-        return sum(vals) / len(vals) if vals else 0.0
-
-    metrics = defaultdict(list)
-    task_metrics = defaultdict(lambda: defaultdict(list))
-
-    for pred in predictions:
-        qid = pred["question_id"]
-        output = pred.get("output", "")
-        task = pred.get("task", "Unknown")
-        gt = gt_map.get(qid, "")
-        if not gt or not output:
-            continue
-
-        is_choice = "_choice_" in qid
-        metrics["BLEU-1"].append(compute_bleu1(gt, output))
-        metrics["BLEU-4"].append(compute_bleu4(gt, output))
-        metrics["ROUGE-L"].append(compute_rouge_l(gt, output))
-        metrics["METEOR"].append(compute_meteor(gt, output))
-        metrics["ACC"].append(compute_accuracy(gt, output, "choice" if is_choice else "open"))
-
-        for m in ["BLEU-1", "BLEU-4", "ROUGE-L", "METEOR", "ACC"]:
-            task_metrics[task][m].append(metrics[m][-1])
-
-    print(f"\n{'='*70}")
-    print(f"WSI-VQA Multi-Agent Evaluation Results")
-    print(f"{'='*70}")
-    print(f"\nEvaluated: {len(metrics['BLEU-1'])} samples")
-    print(f"\n{'Metric':<16} {'Mean':>8}")
-    print("-" * 26)
-    for m in ["BLEU-1", "BLEU-4", "ROUGE-L", "METEOR", "ACC"]:
-        print(f"{m:<16} {avg(metrics[m]):>8.4f}")
-
-    if task_metrics:
-        print(f"\n{'Task':<24} {'BLEU-1':>7} {'BLEU-4':>7} {'ROUGE-L':>7} {'METEOR':>7} {'ACC':>7} {'N':>5}")
-        print("-" * 70)
-        for task in sorted(task_metrics):
-            tm = task_metrics[task]
-            n_t = len(tm["BLEU-1"])
-            if n_t == 0:
-                continue
-            print(f"{task:<24} {avg(tm['BLEU-1']):>7.4f} {avg(tm['BLEU-4']):>7.4f} "
-                  f"{avg(tm['ROUGE-L']):>7.4f} {avg(tm['METEOR']):>7.4f} "
-                  f"{avg(tm['ACC']):>7.4f} {n_t:>5}")
-
-    return {m: avg(metrics[m]) for m in metrics}
+from src.evaluation.runner import evaluate_system_outputs, print_results
+from src.utils.io import load_jsonl as load_questions
 
 
 def main():
@@ -220,7 +157,8 @@ def main():
         print(f"Time: {elapsed/60:.1f} min ({elapsed/matched:.1f}s/q)")
 
     # --- 4. Evaluate ---
-    results = evaluate(predictions, gt_map)
+    metrics = evaluate_system_outputs(predictions, gt_map)
+    print_results(metrics)
 
     # --- 5. Save ---
     with open(args.output, "w") as f:
@@ -229,7 +167,7 @@ def main():
     print(f"\nPredictions → {args.output}")
 
     with open(args.eval_output, "w") as f:
-        json.dump(results, f, indent=2)
+        json.dump(metrics, f, indent=2)
     print(f"Metrics → {args.eval_output}")
 
 

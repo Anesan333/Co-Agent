@@ -9,7 +9,7 @@
 #   bash scripts/dpo_v2.sh
 #
 # 前置条件:
-#   scripts/run_histgen_dpo_v2.py 已生成 DPO 训练数据
+#   scripts/generate_dpo_pairs.py 已生成 DPO 训练数据
 
 set -e
 
@@ -17,7 +17,7 @@ set -e
 MODEL_PATH="${MODEL_PATH:-/workspace/yuyu/checkpoints/wsi-llava-model}"
 echo "Model: ${MODEL_PATH}"
 
-# --- DPO 训练数据路径 (由 run_histgen_dpo_v2.py 生成) ---
+# --- DPO 训练数据路径 (由 generate_dpo_pairs.py 生成) ---
 DPO_DATA="${DPO_DATA:-./results/histgen_dpo_v2/dpo_train_all_std.json}"
 
 # --- 输出目录 ---
@@ -39,7 +39,7 @@ echo "============================================"
 # 检查数据文件
 if [ ! -f "$DPO_DATA" ]; then
     echo "ERROR: DPO data file not found: $DPO_DATA"
-    echo "Run 'python scripts/run_histgen_dpo_v2.py' first."
+    echo "Run 'python scripts/generate_dpo_pairs.py' first."
     exit 1
 fi
 

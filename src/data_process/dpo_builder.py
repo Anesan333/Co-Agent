@@ -20,7 +20,7 @@ from typing import List, Dict, Tuple, Optional
 
 import numpy as np
 
-from src.evaluation.evaluator import (
+from src.evaluation.metrics import (
     compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor,
     normalize_text,
 )

@@ -9,13 +9,12 @@ import sys
 import time
 import argparse
 from pathlib import Path
-from collections import defaultdict
 
 import torch
 from tqdm import tqdm
 
 # Use WSI-LLaVA's LLaVA code
-_llava_root = "/workspace/jhsheng/WSI-LLaVA-main/WSI_LLAVA"
+_llava_root = "/workspace/yuyu/lib/LLaVA"
 sys.path.insert(0, _llava_root)
 
 from llava.constants import IMAGE_TOKEN_INDEX, DEFAULT_IMAGE_TOKEN
@@ -27,9 +26,7 @@ from llava.allocator import Allocator
 
 # Our eval metrics
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.evaluation.evaluator import (
-    compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy,
-)
+from src.evaluation.runner import evaluate_system_outputs, print_results
 from src.services.llava_agents import (
     CooperativePipelineLLaVA,
     generate_response,
@@ -44,65 +41,18 @@ allocator = Allocator(
 
 
 def evaluate(predictions, gt_map):
-    """Compute BLEU-1/4, ROUGE-L, METEOR, ACC."""
-    metrics = defaultdict(list)
-    task_metrics = defaultdict(lambda: defaultdict(list))
-
-    for pred in predictions:
-        qid = pred["question_id"]
-        output = pred.get("output", "")
-        task = pred.get("task", "Unknown")
-        gt = gt_map.get(qid, "")
-        if not gt or not output:
-            continue
-
-        is_choice = "_choice_" in qid
-        metrics["BLEU-1"].append(compute_bleu1(gt, output))
-        metrics["BLEU-4"].append(compute_bleu4(gt, output))
-        metrics["ROUGE-L"].append(compute_rouge_l(gt, output))
-        metrics["METEOR"].append(compute_meteor(gt, output))
-        metrics["ACC"].append(compute_accuracy(gt, output, "choice" if is_choice else "open"))
-        task_metrics[task]["BLEU-1"].append(metrics["BLEU-1"][-1])
-        task_metrics[task]["BLEU-4"].append(metrics["BLEU-4"][-1])
-        task_metrics[task]["ROUGE-L"].append(metrics["ROUGE-L"][-1])
-        task_metrics[task]["METEOR"].append(metrics["METEOR"][-1])
-        task_metrics[task]["ACC"].append(metrics["ACC"][-1])
-
-    def avg(vals):
-        return sum(vals) / len(vals) if vals else 0
-
-    print(f"\n{'='*70}")
-    print("WSI-LLaVA + PathClaw 4-Agent Cooperative Pipeline")
-    print(f"{'='*70}")
-    print(f"\nEvaluated: {len(metrics['BLEU-1'])} samples")
-    print(f"\n{'Metric':<16} {'Mean':>8}")
-    print("-" * 26)
-    for m in ["BLEU-1", "BLEU-4", "ROUGE-L", "METEOR", "ACC"]:
-        print(f"{m:<16} {avg(metrics[m]):>8.4f}")
-
-    if task_metrics:
-        print(f"\n{'Task':<24} {'BLEU-1':>7} {'BLEU-4':>7} {'ROUGE-L':>7} {'METEOR':>7} {'ACC':>7} {'N':>5}")
-        print("-" * 70)
-        for task in sorted(task_metrics):
-            tm = task_metrics[task]
-            n_t = len(tm["BLEU-1"])
-            if n_t == 0:
-                continue
-            print(f"{task:<24} {avg(tm['BLEU-1']):>7.4f} {avg(tm['BLEU-4']):>7.4f} "
-                  f"{avg(tm['ROUGE-L']):>7.4f} {avg(tm['METEOR']):>7.4f} "
-                  f"{avg(tm['ACC']):>7.4f} {n_t:>5}")
-
-    return {m: avg(metrics[m]) for m in metrics}
+    """Compute BLEU-1/4, ROUGE-L, METEOR, ACC. Wrapper around shared runner."""
+    return evaluate_system_outputs(predictions, gt_map)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-path", type=str,
-                        default="/workspace/wph/WSI-Bench/wsi-llava-model")
+                        default="checkpoints/wsi-llava-model")
     parser.add_argument("--image-folder", type=str,
-                        default="/workspace/wph/WSI-Bench")
+                        default="data/wsi-bench/features/gigapath")
     parser.add_argument("--question-file", type=str,
-                        default="/workspace/wph/WSI-Bench/questions/Test.jsonl")
+                        default="data/wsi-bench/questions/Test.jsonl")
     parser.add_argument("--max-samples", type=int, default=None)
     parser.add_argument("--mode", type=str, default="coop",
                         choices=["coop", "single"])
@@ -194,6 +144,7 @@ def main():
 
     # 5. Evaluate
     results = evaluate(predictions, gt_map)
+    print_results(results)
 
     # 6. Save
     out_file = "wsi_llava_predictions.jsonl"

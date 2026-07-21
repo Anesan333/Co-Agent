@@ -27,7 +27,7 @@ from collections import defaultdict
 import torch
 
 # ── LLaVA 导入 ──
-_LLAVA_ROOT = "/workspace/jingzhi/llava_eavl/LLaVA"
+_LLAVA_ROOT = "/workspace/yuyu/lib/LLaVA"
 if _LLAVA_ROOT not in sys.path:
     sys.path.insert(0, _LLAVA_ROOT)
 
@@ -40,15 +40,15 @@ from llava.allocator import Allocator
 
 # ── 指标 ──
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.evaluation.evaluator import (
+from src.evaluation.metrics import (
     compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy,
 )
 from src.services.llava_agents import generate_response, load_pt_image
 
 # ── 默认路径 ──
-MODEL_PATH = "/workspace/wph/WSI-Bench/wsi-llava-model"
-FEATURE_DIR = "/workspace/wph/WSI-Bench/WSIBench-pt"
-QUESTION_FILE = "/workspace/yuyu/results_data/questions/Test_report.jsonl"
+MODEL_PATH = "checkpoints/wsi-llava-model"
+FEATURE_DIR = "/workspace/yuyu/data/wsi-bench/features/gigapath"
+QUESTION_FILE = "data/wsi-bench/questions/Test_report.jsonl"
 LORA_PATH = "/workspace/yuyu/output-dpo-wsi-bench-wsillava/v2-20260716-101823/checkpoint-188"
 OUTPUT_DIR = "/workspace/yuyu/results"
 

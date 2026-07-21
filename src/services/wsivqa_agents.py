@@ -192,7 +192,8 @@ class CooperativePipelineWSIVQA:
 class OmniPathologistAgentWSIVQA(WSIVQAAgent):
     """
     使用 WSI-VQA 模型的全能病理医生智能体（竞争者）。
-    端到端生成完整诊断报告，与 4-agent CooperativePipelineWSIVQA 形成消融对比。
+    端到端生成完整诊断报告。实际实验中 COMP 整体效果优于 COOP
+    （COOP 存在角色间误差累积问题），当前作为主力推理 agent 使用。
     """
 
     def __init__(self, model, tokenizer, text_extractor, args,

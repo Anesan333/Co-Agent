@@ -8,6 +8,8 @@ dinov2_features/
 projection_checkpoints/
 
 # Data dirs
+data/
+lib/
 brca_pathclaw/
 tcga_data/
 tcga_svs/

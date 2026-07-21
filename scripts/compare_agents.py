@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Multi-Agent COOP + COMP v2 — COOP (4-agent) and COMP (senior attending) both
+Multi-Agent COOP + COMP comparison — COOP (4-agent) and COMP (senior attending) both
 independently generate end-to-end pathology reports.
 Architecture: base.py → coop_agents.py / comp_agent.py patterns.
 Retry/challenger mechanism removed; COMP is standalone, not reviewing coop output.
@@ -11,6 +11,7 @@ from collections import defaultdict
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, "/workspace/yuyu/lib/LLaVA")  # WSI-LLaVA library
 
 # Use unified agents from src.services
 from src.services.llava_agents import (
@@ -20,14 +21,15 @@ from src.services.llava_agents import (
     load_pt_image,
 )
 from src.prompts.llava_prompts import COOP_ROLES, COMP_PROMPT
-from src.evaluation.evaluator import (
+from src.evaluation.metrics import (
     compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor, compute_accuracy as eval_acc,
 )
 
-MODEL_PATH = "/workspace/wph/WSI-Bench/wsi-llava-model"
-FEATURE_DIR = "/workspace/wph/WSI-Bench/WSIBench-pt"
-QUESTION_FILE = "results_data/questions/Test_report.jsonl"
+MODEL_PATH = "checkpoints/wsi-llava-model"
+FEATURE_DIR = "data/wsi-bench/features/gigapath"
+QUESTION_FILE = "data/wsi-bench/questions/Test_report.jsonl"
 T = 0.2
+OUTPUT_DIR = "results/report_comparison_reverted"
 
 # ===================================================================
 # Helpers
@@ -56,6 +58,7 @@ def evaluate(preds):
 # ===================================================================
 def main():
     t0 = time.time()
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
     print("="*60)
     print("COOP + COMP: Report Generation (208 questions)")
     print("Architecture: coop (4-agent) + comp (independent senior attending)")
@@ -69,6 +72,9 @@ def main():
         pt_index[str(pt.relative_to(FEATURE_DIR))] = pt
     print(f"  Questions: {len(questions)}, .pt files: {len(pt_index)}")
 
+    # IMPORTANT: LLaVA imports and allocator MUST be created BEFORE model loading.
+    # load_pretrained_model corrupts torch's RNG init state, causing new Linear
+    # layers (including allocator) to have inf-valued weights.
     from llava.constants import IMAGE_TOKEN_INDEX
     from llava.conversation import conv_templates
     from llava.model.builder import load_pretrained_model
@@ -112,7 +118,7 @@ def main():
                           "task":"Report", "ground_truth": q.get("answer","")})
         if (i+1)%50==0: print(f"  COOP [{i+1}/{len(questions)}]")
 
-    with open("multigent2_coop.jsonl","w") as f:
+    with open(f"{OUTPUT_DIR}/multigent2_coop.jsonl","w") as f:
         for p in coop_preds: f.write(json.dumps(p,ensure_ascii=False)+"\n")
     pm, pn = evaluate(coop_preds)
     results["WSI-LLaVA COOP"] = (pm, pn)
@@ -134,7 +140,7 @@ def main():
                           "task":"Report", "ground_truth": q.get("answer","")})
         if (i+1)%50==0: print(f"  COMP [{i+1}/{len(questions)}]")
 
-    with open("multigent2_comp.jsonl","w") as f:
+    with open(f"{OUTPUT_DIR}/multigent2_comp.jsonl","w") as f:
         for p in comp_preds: f.write(json.dumps(p,ensure_ascii=False)+"\n")
     cm, cn = evaluate(comp_preds)
     results["WSI-LLaVA COMP"] = (cm, cn)
@@ -177,7 +183,7 @@ def main():
             print(f"{metric:<16} {b:>10.4f} {c:>12.4f} {arrow}{delta:>+8.4f} {pct:>+7.2f}%")
 
     out = {name: dict(summary=m, count=n) for name,(m,n) in results.items()}
-    with open("multigent2_comparison.json","w") as f:
+    with open(f"{OUTPUT_DIR}/multigent2_comparison.json","w") as f:
         json.dump(out, f, indent=2)
     print(f"\nResults → multigent2_comparison.json")
     total_evald = len(coop_preds) + len(comp_preds)

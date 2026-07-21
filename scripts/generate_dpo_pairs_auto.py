@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-run_histgen_dpo_v2_auto.py — 自动循环推理 + DPO 构建, 直到达到目标 pair 数量.
+generate_dpo_pairs_auto.py — 自动循环推理 + DPO 构建, 直到达到目标 pair 数量.
 
 用法:
   # 从头开始 (无已有数据)
-  python scripts/run_histgen_dpo_v2_auto.py --target 2000
+  python scripts/generate_dpo_pairs_auto.py --target 2000
 
   # 续跑模式 (已有部分数据, 自动检测并补量)
-  python scripts/run_histgen_dpo_v2_auto.py --target 2000 --resume
+  python scripts/generate_dpo_pairs_auto.py --target 2000 --resume
 
 特性:
   - 每批次推理完成后自动构建 DPO 对
@@ -21,12 +21,12 @@ from pathlib import Path
 
 # ── 默认路径 ──
 MODEL_PATH = "/workspace/yuyu/checkpoints/wsi-llava-model"
-HISTGEN_ANNO = "/workspace/yuyu/histgen_annotations/annotation712_update.json"
-HISTGEN_FEAT = "/workspace/yuyu/dinov2_features/histgen_all/DINOv2_Features"
+HISTGEN_ANNO = "data/histgen/annotations/annotation712_update.json"
+HISTGEN_FEAT = "data/histgen/features/dinov2"
 OUTPUT_DIR = "/workspace/yuyu/results/histgen_dpo_v2"
 PREV_DPO_V1 = "/workspace/yuyu/results/histgen_dpo/dpo_train.json"  # 旧的 v1 DPO
 PYTHON_BIN = "/workspace/home/miniconda3/envs/wsi-llava/bin/python"
-INFERENCE_SCRIPT = "/workspace/yuyu/scripts/run_histgen_dpo_v2.py"
+INFERENCE_SCRIPT = "/workspace/yuyu/scripts/generate_dpo_pairs.py"
 
 # 每批次推理样本数 (避免单批次太大)
 BATCH_SIZE = 500

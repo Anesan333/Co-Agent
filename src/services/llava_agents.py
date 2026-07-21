@@ -1,7 +1,13 @@
 """
 llava_agents.py — WSI-LLaVA 后端的 COOP / COMP 智能体
 
-统一了各脚本中分散的 COOP (4-agent 协作管道) 和 COMP (单 agent 主任医师) 实现。
+统一了各脚本中分散的 COOP (4-agent 协作管道) 和 COMP (单 agent 端到端) 实现。
+
+设计定位:
+  - COOP: 最初设计的主报告 agent，4 角色串行协作（scan→analysis→diagnosis→report）
+  - COMP: 单 agent 端到端生成，实际实验中效果优于 COOP
+  - COOP 存在误差累积问题——前一阶段的错误会向后传播，作为后续研究课题
+  - 当前思路: 基于任务类型路由选择 COOP/COMP，或将单 agent 作为主力输出
 
 使用方式:
     from src.services.llava_agents import (
@@ -225,9 +231,10 @@ class CooperativePipelineLLaVA:
 # ══════════════════════════════════════════════════════════════════════
 
 class OmniPathologistAgentLLaVA:
-    """Single senior attending pathologist (COMP) using WSI-LLaVA backend.
+    """Single end-to-end pathologist agent (COMP) using WSI-LLaVA backend.
 
-    端到端独立生成病理报告，作为 COOP 管道的消融对照。
+    端到端独立生成病理报告。实际实验中 COMP 整体效果优于 COOP（COOP 存在
+    角色间误差累积问题），当前作为主力推理 agent 使用。
 
     Usage:
         comp = OmniPathologistAgentLLaVA(generate_fn=my_generate)

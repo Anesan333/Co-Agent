@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-run_histgen_dpo_v2.py — 使用新 HistGen 数据集 (annotation712_update.json) 构建 DPO 偏好对.
+generate_dpo_pairs.py — 使用新 HistGen 数据集 (annotation712_update.json) 构建 DPO 偏好对.
 
 与 v1 的区别:
   1. 数据源: annotation712_update.json (新的 HistGen 数据集)
@@ -27,7 +27,7 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # ── LLaVA 导入 ──
-_LLAVA_ROOT = "/workspace/jingzhi/llava_eavl/LLaVA"
+_LLAVA_ROOT = "/workspace/yuyu/lib/LLaVA"
 if _LLAVA_ROOT not in sys.path:
     sys.path.insert(0, _LLAVA_ROOT)
 
@@ -38,7 +38,7 @@ from llava.utils import disable_torch_init
 from llava.mm_utils import tokenizer_image_token, get_model_name_from_path
 from llava.allocator import Allocator
 
-from src.evaluation.evaluator import (
+from src.evaluation.metrics import (
     compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor,
 )
 from src.data_process.dpo_builder import CoopCompAgent
@@ -51,8 +51,8 @@ from src.services.llava_agents import (
 
 # ── 默认路径 (v2) ──
 MODEL_PATH = "/workspace/yuyu/checkpoints/wsi-llava-model"
-HISTGEN_ANNO = "/workspace/yuyu/histgen_annotations/annotation712_update.json"
-HISTGEN_FEAT = "/workspace/yuyu/dinov2_features/histgen_all/DINOv2_Features"
+HISTGEN_ANNO = "data/histgen/annotations/annotation712_update.json"
+HISTGEN_FEAT = "data/histgen/features/dinov2"
 OUTPUT_DIR = "/workspace/yuyu/results/histgen_dpo_v2"
 PREV_DPO = "/workspace/yuyu/results/histgen_dpo/dpo_train.json"  # 旧的 DPO 数据, 用于排重
 T = 0.2
