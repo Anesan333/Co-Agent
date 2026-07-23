@@ -127,9 +127,8 @@ yuyu/
 │   ├── evaluation/                    # 🔥 评估模块
 │   │   ├── metrics.py                 # 纯指标计算 (无 IO)
 │   │   │   #   BLEU-1/4, ROUGE-L, METEOR, ACC, normalize_text(), tokenize()
-│   │   ├── runner.py                  # 评估流程编排
-│   │   │   #   evaluate_system_outputs(), print_results(), save_results()
-│   │   └── evaluator.py               # 向后兼容入口 + CLI (重导出)
+│   │   └── runner.py                  # 评估流程编排
+│   │       #   evaluate_system_outputs(), print_results(), save_results()
 │   │
 │   ├── data_process/
 │   │   └── dpo_builder.py             # 🔥 CoopCompAgent: DPO 偏好对构造器

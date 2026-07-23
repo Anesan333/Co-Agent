@@ -268,8 +268,8 @@ def cmd_test(output_dir: Path = DEFAULT_OUTPUT):
 
     # Find latest checkpoints
     ckpt_dir = output_dir / "checkpoints"
-    compo_cps = sorted((ckpt_dir / "compo_dpo").glob("checkpoint-*")) if (ckpt_dir / "compo_dpo").exists() else []
-    self_cps = sorted((ckpt_dir / "self_dpo").glob("checkpoint-*")) if (ckpt_dir / "self_dpo").exists() else []
+    compo_cps = sorted((ckpt_dir / "compo_dpo").rglob("checkpoint-*")) if (ckpt_dir / "compo_dpo").exists() else []
+    self_cps = sorted((ckpt_dir / "self_dpo").rglob("checkpoint-*")) if (ckpt_dir / "self_dpo").exists() else []
 
     if not compo_cps and not self_cps:
         print("  No checkpoints found. Run 'train' first.")

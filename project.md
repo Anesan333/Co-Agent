@@ -31,8 +31,8 @@ project_name/
 │   │   └── splitter.py
 │   │
 │   ├── evaluation/
-│   │   ├── evaluator.py
-│   │   └── metrics.py
+│   │   ├── metrics.py
+│   │   └── runner.py
 │   │
 │   ├── services/
 │   │   └── application_service.py

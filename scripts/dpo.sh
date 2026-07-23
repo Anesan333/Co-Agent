@@ -3,34 +3,15 @@
 # 使用 ms-swift 在 WSI-Bench 生成的偏好数据上进行 DPO 训练。
 # 保留原有结构和参数，仅调整数据路径和输出目录。
 #
-# 支持的后端 (通过 BACKEND 环境变量切换):
-#   BACKEND=wsillava    — WSI-LLaVA (默认)
-#   BACKEND=wsivqa      — WSI-VQA (ECCV 2024)
-#
 # 使用方法:
-#   BACKEND=wsillava bash dpo.sh
-#   BACKEND=wsivqa bash dpo.sh
+#   bash dpo.sh
 
 set -e
 
-# --- 后端选择 ---
-BACKEND="${BACKEND:-wsillava}"
-
 # --- 模型路径配置 ---
-case "$BACKEND" in
-    wsillava)
-        MODEL_PATH="${MODEL_PATH:-/workspace/jhsheng/WSI-LLaVA-main/WSI_LLAVA}"
-        echo "Backend: WSI-LLaVA"
-        ;;
-    wsivqa)
-        MODEL_PATH="${MODEL_PATH:-./checkpoints/model_best.pth}"
-        echo "Backend: WSI-VQA (ECCV 2024)"
-        ;;
-    *)
-        echo "ERROR: Unknown BACKEND=$BACKEND. Use: qwen, wsillava, wsivqa"
-        exit 1
-        ;;
-esac
+BACKEND="wsillava"
+MODEL_PATH="${MODEL_PATH:-/workspace/jhsheng/WSI-LLaVA-main/WSI_LLAVA}"
+echo "Backend: WSI-LLaVA"
 
 # --- DPO 训练数据路径（由 run_pipeline.py --generate-dpo 生成）---
 DPO_DATA="${DPO_DATA:-./dpo_train_std.json}"

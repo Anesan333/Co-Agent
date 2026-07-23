@@ -225,6 +225,42 @@ class CooperativePipelineLLaVA:
 
         return results
 
+    def generate_report(self,
+                        image_feat: torch.Tensor,
+                        diagnosis: str,
+                        question: str,
+                        seed: int = None,
+                        temperature: float = AGENT_TEMPERATURE) -> str:
+        """仅运行 Report Agent，复用缓存的 diagnosis 中间结果。
+
+        用于低成本扩大偏好对：同一个 diagnosis 用不同 seed 生成多个报告变体。
+
+        Args:
+            image_feat: WSI 特征 tensor
+            diagnosis: 缓存的 diagnosis 中间结果 (来自 run_with_intermediates)
+            question: 原始用户问题
+            seed: 随机种子（None 则不设置）
+            temperature: 采样温度
+        Returns:
+            病理报告文本
+        """
+        if seed is not None:
+            import random as _random
+            import numpy as _np
+            _random.seed(seed)
+            _np.random.seed(seed)
+            torch.manual_seed(seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(seed)
+
+        report_prompt = (
+            self.roles["report"]
+            + f"\n\nDiagnostic workup: {diagnosis}\n\nQuestion: {question}"
+        )
+        return self._generate(
+            report_prompt, image_feat,
+            max_new_tokens=COOP_REPORT_MAX_TOKENS, temperature=temperature)
+
 
 # ══════════════════════════════════════════════════════════════════════
 # OmniPathologistAgentLLaVA — 单 agent 主任医师 (COMP)
