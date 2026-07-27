@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-BRCA Subtype Classification — COOP + COMP on WSI-LLaVA.
+BRCA Subtype Classification — RMA + HSA on WSI-LLaVA.
 
 Task: Given IHC results + WSI image, classify breast cancer molecular subtype.
   Luminal A / Luminal B / HER2-enriched / Basal
@@ -9,8 +9,8 @@ Data: data/wsi-bench/questions/Subtype.jsonl (BRCA subset)
 Features: data/wsi-bench/features/gigapath/TCGA-BRCA/*.pt (GigaPath features, 162 slides)
 
 Usage:
-  python scripts/run_brca_subtype.py --mode both         # run both COOP and COMP
-  python scripts/run_brca_subtype.py --mode comp          # COMP only
+  python scripts/run_brca_subtype.py --mode both         # run both RMA and HSA
+  python scripts/run_brca_subtype.py --mode hsa          # HSA only
   python scripts/run_brca_subtype.py --mode both --max-samples 50
 """
 
@@ -28,8 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, "/workspace/yuyu/lib/LLaVA")
 
 from src.services.llava_agents import (
-    CooperativePipelineLLaVA,
-    OmniPathologistAgentLLaVA,
+    RMATopologyLLaVA,
+    HSATopologyLLaVA,
     generate_response,
     load_pt_image,
 )
@@ -150,7 +150,7 @@ def print_report(results, label):
 
 def main():
     parser = argparse.ArgumentParser(description="BRCA Subtype Classification")
-    parser.add_argument("--mode", default="both", choices=["coop", "comp", "both"])
+    parser.add_argument("--mode", default="both", choices=["rma", "hsa", "both"])
     parser.add_argument("--max-samples", type=int, default=None)
     parser.add_argument("--model-path", default=MODEL_PATH)
     parser.add_argument("--feature-dir", default=FEATURE_DIR)
@@ -161,7 +161,7 @@ def main():
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     print("=" * 60)
-    print("BRCA Subtype Classification — COOP + COMP")
+    print("BRCA Subtype Classification — RMA + HSA")
     print(f"Task: Molecular subtyping (Luminal A/B, HER2-enriched, Basal)")
     print(f"Features: {args.feature_dir}")
     print("=" * 60)
@@ -193,7 +193,7 @@ def main():
     def _gen(prompt, img, **kw):
         return generate_response(model, tokenizer, prompt, img, **kw)
 
-    from src.prompts.llava_prompts import COOP_ROLES, COMP_PROMPT
+    from src.prompts.llava_prompts import RMA_ROLES, HSA_PROMPT
 
     # Use targeted subtype prompts instead of full report prompts for better accuracy
     subtype_description = (
@@ -206,25 +206,25 @@ def main():
     )
     # Append subtype context to existing prompts
     import copy
-    subtype_roles = copy.deepcopy(COOP_ROLES)
+    subtype_roles = copy.deepcopy(RMA_ROLES)
     for key in subtype_roles:
         subtype_roles[key] = subtype_description + "\n\n" + subtype_roles[key]
-    subtype_comp = subtype_description + "\n\n" + COMP_PROMPT
+    subtype_comp = subtype_description + "\n\n" + HSA_PROMPT
 
-    coop = CooperativePipelineLLaVA(generate_fn=_gen, roles=subtype_roles)
-    comp = OmniPathologistAgentLLaVA(generate_fn=_gen, system_prompt=subtype_comp)
+    rma = RMATopologyLLaVA(generate_fn=_gen, roles=subtype_roles)
+    hsa = HSATopologyLLaVA(generate_fn=_gen, system_prompt=subtype_comp)
 
     all_results = {}
 
-    # 3. Run COOP
-    if args.mode in ("coop", "both"):
-        print("\n[3/4] Running COOP (4-agent pipeline)...")
+    # 3. Run RMA
+    if args.mode in ("rma", "both"):
+        print("\n[3/4] Running RMA (4-agent pipeline)...")
         t1 = time.time()
         preds = []
         for i, q in enumerate(questions):
             try:
                 img = load_pt_image(q["pt_path"], allocator)
-                out = coop.run(img, q["prompt"], temperature=T)
+                out = rma.run(img, q["prompt"], temperature=T)
             except Exception as e:
                 print(f"  ERR [{i}] {q['question_id']}: {e}")
                 out = ""
@@ -236,7 +236,7 @@ def main():
                 "is_choice": q["is_choice"],
             })
             if (i + 1) % 50 == 0:
-                print(f"  COOP [{i+1}/{len(questions)}]")
+                print(f"  RMA [{i+1}/{len(questions)}]")
 
         out_f = os.path.join(OUTPUT_DIR, "brca_subtype_coop.jsonl")
         with open(out_f, "w") as f:
@@ -244,19 +244,19 @@ def main():
                 f.write(json.dumps(p, ensure_ascii=False) + "\n")
 
         results = evaluate(preds)
-        all_results["COOP (4-agent)"] = results
-        print_report(results, "COOP (4-agent pipeline)")
+        all_results["RMA (4-agent)"] = results
+        print_report(results, "RMA (4-agent pipeline)")
         print(f"  Done in {(time.time() - t1) / 60:.1f} min")
 
-    # 4. Run COMP
-    if args.mode in ("comp", "both"):
-        print("\n[4/4] Running COMP (single agent)...")
+    # 4. Run HSA
+    if args.mode in ("hsa", "both"):
+        print("\n[4/4] Running HSA (single agent)...")
         t2 = time.time()
         preds = []
         for i, q in enumerate(questions):
             try:
                 img = load_pt_image(q["pt_path"], allocator)
-                out = comp.generate(img, q["prompt"], temperature=T)
+                out = hsa.generate(img, q["prompt"], temperature=T)
             except Exception as e:
                 print(f"  ERR [{i}] {q['question_id']}: {e}")
                 out = ""
@@ -268,7 +268,7 @@ def main():
                 "is_choice": q["is_choice"],
             })
             if (i + 1) % 50 == 0:
-                print(f"  COMP [{i+1}/{len(questions)}]")
+                print(f"  HSA [{i+1}/{len(questions)}]")
 
         out_f = os.path.join(OUTPUT_DIR, "brca_subtype_comp.jsonl")
         with open(out_f, "w") as f:
@@ -276,8 +276,8 @@ def main():
                 f.write(json.dumps(p, ensure_ascii=False) + "\n")
 
         results = evaluate(preds)
-        all_results["COMP (single agent)"] = results
-        print_report(results, "COMP (single agent)")
+        all_results["HSA (single agent)"] = results
+        print_report(results, "HSA (single agent)")
         print(f"  Done in {(time.time() - t2) / 60:.1f} min")
 
     # Save summary
@@ -303,10 +303,10 @@ def main():
     # Compare if both
     if len(all_results) == 2:
         print(f"\n{'─'*40}")
-        print("  DELTA: COMP vs COOP")
+        print("  DELTA: HSA vs RMA")
         print(f"{'─'*40}")
-        coop_s = all_results["COOP (4-agent)"]["summary"]
-        comp_s = all_results["COMP (single agent)"]["summary"]
+        coop_s = all_results["RMA (4-agent)"]["summary"]
+        comp_s = all_results["HSA (single agent)"]["summary"]
         for m in ["BLEU-1", "BLEU-4", "ROUGE-L", "METEOR", "ACC"]:
             delta = comp_s[m]["mean"] - coop_s[m]["mean"]
             arrow = "▲" if delta > 0 else "▼" if delta < 0 else "="

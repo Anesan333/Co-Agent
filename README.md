@@ -1,10 +1,10 @@
-# YUYU — COOP / COMP Multi-Agent Pathology Report Generation & DPO
+# YUYU — RMA / HSA Multi-Agent Pathology Report Generation & DPO
 
 ## 项目概述
 
-本项目设计并实现了 **COOP（Cooperative，协作式）** 与 **COMP（Complete，端到端式）** 两种智能体架构，用于从全切片病理图像（WSI, Whole Slide Image）自动生成病理报告。核心流程为：
+本项目设计并实现了 **RMA（Role-Specialized Multi-Agent）** 与 **HSA（Holistic Single-Agent）** 两种架构拓扑，用于从全切片病理图像（WSI, Whole Slide Image）自动生成病理报告。核心流程为：
 
-1. 使用 COOP + COMP 两套架构在 **HistGen 数据集**上分别推理
+1. 使用 RMA + HSA 两套架构在 **HistGen 数据集**上分别推理
 2. 基于 **Ground Truth** 对两套输出进行多指标评分，构建 **DPO 偏好对**
 3. 用偏好对对 **LLaVA 模型**进行 DPO 微调
 4. 在其他数据集（WSI-Bench 等）的测试集上评估架构效果，并与基线模型对比
@@ -15,7 +15,7 @@
 
 ## 技术架构
 
-### COOP — 4-Agent 协作管道
+### RMA — 4-Agent 协作管道
 
 ```
 ┌──────────┐     ┌──────────┐     ┌──────────┐     ┌──────────┐
@@ -33,19 +33,19 @@
 
 每个 Agent 将其中间输出传递给下一个，实现逐步细化的推理链。
 
-### COMP — 单 Agent 端到端（当前主力）
+### HSA — 单 Agent 端到端（当前主力）
 
 ```
 ┌──────────────────────────────────────┐
 │  OmniPathologist (主任病理医师)        │
 │  端到端独立生成完整病理报告              │
-│  (实际效果优于 COOP，为当前主力 Agent)   │
+│  (实际效果优于 RMA，为当前主力 Agent)   │
 └──────────────────────────────────────┘
 ```
 
-> **设计定位：** COOP 是最初设计的主报告 agent（4 角色串行协作），但实际实验中 **COMP 效果更好**。
-> COOP 存在角色间**误差累积**问题——前一阶段的错误会向后传播放大，这作为后续研究课题。
-> 当前思路：① 基于任务类型进行 COOP/COMP 路由选择；② 或将单 agent 作为主力输出，COOP 作为辅助校验。
+> **设计定位：** RMA 是最初设计的主报告 agent（4 角色串行协作），但实际实验中 **HSA 效果更好**。
+> RMA 存在角色间**误差累积**问题——前一阶段的错误会向后传播放大，这作为后续研究课题。
+> 当前思路：① 基于任务类型进行 RMA/HSA 路由选择；② 或将单 agent 作为主力输出，RMA 作为辅助校验。
 
 ### 模型后端
 
@@ -56,14 +56,14 @@
 ### DPO 偏好对构建流程
 
 ```
-HistGen 数据 → COOP 推理 → ┐
+HistGen 数据 → RMA 推理 → ┐
                            ├→ BLEU-1/4, ROUGE-L, METEOR 评分
-HistGen 数据 → COMP 推理 → ┘       ↓
+HistGen 数据 → HSA 推理 → ┘       ↓
                               Min-Max 归一化
                                     ↓
                               加权复合分 (默认等权)
                                     ↓
-                         COOP vs COMP → 高分者 = chosen，低分者 = rejected
+                         RMA vs HSA → 高分者 = chosen，低分者 = rejected
                                     ↓
                          过滤 margin < 0.05 的低质量对
                                     ↓
@@ -89,7 +89,7 @@ HistGen 数据 → COMP 推理 → ┘       ↓
 | 数据集 | 用途 | 样本量 | 路径 |
 |--------|------|--------|------|
 | **HistGen** (annotation712_update) | DPO 训练数据生成 | 7690 (5383 train + 769 val + 1538 test) | `data/histgen/` |
-| **WSI-Bench Test** | COOP/COMP 架构评估 | 208 Report + 多种题型 | `data/wsi-bench/questions/Test.jsonl` |
+| **WSI-Bench Test** | RMA/HSA 架构评估 | 208 Report + 多种题型 | `data/wsi-bench/questions/Test.jsonl` |
 | **WSI-Bench Test_report** | Report 任务专项评估 | 208 | `data/wsi-bench/questions/Test_report.jsonl` |
 | **WSI-Bench Subtype** | BRCA 分子分型 | 162 slides (TCGA-BRCA) | `data/wsi-bench/questions/Subtype.jsonl` |
 
@@ -115,9 +115,9 @@ yuyu/
 │
 ├── src/
 │   ├── services/                      # 🔥 核心 Agent 实现
-│   │   ├── llava_agents.py            # CooperativePipelineLLaVA + OmniPathologistAgentLLaVA
-│   │   │   #   COOP: 4-agent 管道 (scan→analysis→diagnosis→report)
-│   │   │   #   COMP: 单 agent 端到端 (实际效果优于 COOP, 当前主力)
+│   │   ├── llava_agents.py            # RMATopologyLLaVA + HSATopologyLLaVA
+│   │   │   #   RMA: 4-agent 管道 (scan→analysis→diagnosis→report)
+│   │   │   #   HSA: 单 agent 端到端 (实际效果优于 RMA, 当前主力)
 │   │   │   #   也包含 generate_response(), load_pt_image() 等推理辅助函数
 │   │   └── wsivqa_agents.py           # WSI-VQA Agent 实现（早期实验，与主流程无关）
 │   │
@@ -131,11 +131,11 @@ yuyu/
 │   │       #   evaluate_system_outputs(), print_results(), save_results()
 │   │
 │   ├── data_process/
-│   │   └── dpo_builder.py             # 🔥 CoopCompAgent: DPO 偏好对构造器
+│   │   └── dpo_builder.py             # 🔥 TopologyPreferenceBuilder: DPO 偏好对构造器
 │   │       #   评分 → 归一化 → 加权复合分 → 判优(chosen/rejected) → 过滤 → ms-swift 格式
 │   │
 │   ├── prompts/
-│   │   └── llava_prompts.py           # COOP_ROLES (4 角色) + COMP_PROMPT
+│   │   └── llava_prompts.py           # RMA_ROLES (4 角色) + HSA_PROMPT
 │   │       #   回退至简短风格，与 WSI-LLaVA 训练数据风格一致
 │   │
 │   └── utils/
@@ -143,12 +143,12 @@ yuyu/
 │       └── inference.py               # 推理工具: 特征索引、模型加载、Pipeline 构建
 │
 ├── scripts/                           # 🔥 执行脚本（完整工作流）
-│   ├── generate_dpo_pairs.py          # 【核心】HistGen 上 COOP+COMP 推理 → DPO 偏好对
+│   ├── generate_dpo_pairs.py          # 【核心】HistGen 上 RMA+HSA 推理 → DPO 偏好对
 │   │   #   支持: 排重、断点续跑(--skip-inference)、增量处理
 │   ├── generate_dpo_pairs_auto.py     # 自动化批量 DPO 对生成（循环推理直到累积目标数量）
 │   │   #   跟踪已用 ID 排重，~51% 通过 margin 阈值，默认目标 2000 对
 │   ├── compare_base_dpo.py             # Base vs DPO-LoRA 对比（两阶段推理 + 详细 delta 分析）
-│   ├── compare_agents.py              # COOP vs COMP 对比实验（WSI-Bench Report）
+│   ├── compare_agents.py              # RMA vs HSA 对比实验（WSI-Bench Report）
 │   ├── run_eval_wsillava.py           # WSI-LLaVA 在 WSI-Bench 上的评估
 │   ├── run_eval_wsivqa.py             # WSI-LLaVA 在 WSI-VQA 数据集上的评估（辅助实验）
 │   ├── run_eval_wsivqa_agents.py      # WSI-VQA 后端的多 Agent 评估（辅助实验）
@@ -196,14 +196,14 @@ python scripts/extract_gigapath_features.py \
 
 ### 2. DPO 偏好对生成
 ```bash
-# HistGen 数据上 COOP + COMP 推理 → DPO 训练数据
+# HistGen 数据上 RMA + HSA 推理 → DPO 训练数据
 python scripts/generate_dpo_pairs.py \
     --max-samples 100 \
     --margin 0.05 \
     --output-dir results/histgen_dpo_v2/
 ```
 输出文件:
-- `coop.jsonl` / `comp.jsonl` — 两套推理结果
+- `rma.jsonl` / `hsa.jsonl` — 两套推理结果
 - `dpo_train.json` — ms-swift 格式 DPO 数据
 - `dpo_train_scored.json` — 中间评分结果
 
@@ -215,11 +215,11 @@ bash scripts/dpo_v2.sh
 
 ### 4. 评估
 ```bash
-# COOP vs COMP 对比实验
+# RMA vs HSA 对比实验
 python scripts/compare_agents.py
 
 # WSI-LLaVA 评估
-python scripts/run_eval_wsillava.py --mode coop
+python scripts/run_eval_wsillava.py --mode rma
 
 # BRCA 分型
 python scripts/run_brca_subtype.py --mode both
@@ -263,11 +263,11 @@ SVS 文件
   ▼
 WSI-LLaVA Model + Allocator (MoE, 32 experts, top-k=1)
   │
-  ├─→ COOP Pipeline (4-agent) ─→ coop_output
-  └─→ COMP Agent (1-agent)   ─→ comp_output
+  ├─→ RMA Pipeline (4-agent) ─→ rma_output
+  └─→ HSA Agent (1-agent)   ─→ hsa_output
         │
         ▼
-  [CoopCompAgent] BLEU-1/4, ROUGE-L, METEOR vs Ground Truth
+  [TopologyPreferenceBuilder] BLEU-1/4, ROUGE-L, METEOR vs Ground Truth
         │
         ▼
   Min-Max 归一化 → 加权复合分 → chosen/rejected → DPO pairs
@@ -283,7 +283,7 @@ WSI-LLaVA Model + Allocator (MoE, 32 experts, top-k=1)
 
 ## 对比实验矩阵
 
-| 实验脚本 | 数据 | 任务 | COOP | COMP | 基线 |
+| 实验脚本 | 数据 | 任务 | RMA | HSA | 基线 |
 |----------|------|------|------|------|------|
 | `compare_agents.py` | WSI-Bench Test_report | Report 生成 | ✓ | ✓ | old baseline |
 | `run_brca_subtype.py` | WSI-Bench Subtype | BRCA 分型 | ✓ | ✓ | — |
@@ -298,18 +298,18 @@ WSI-LLaVA Model + Allocator (MoE, 32 experts, top-k=1)
 ```
 results/
 ├── report_comparison_reverted/     # compare_agents.py 输出
-│   ├── multigent2_coop.jsonl
-│   ├── multigent2_comp.jsonl
+│   ├── multigent2_rma.jsonl
+│   ├── multigent2_hsa.jsonl
 │   └── multigent2_comparison.json
 ├── histgen_dpo_v2/                 # DPO 偏好对生成输出
 │   ├── sample_ids.json
-│   ├── coop.jsonl
-│   ├── comp.jsonl
+│   ├── rma.jsonl
+│   ├── hsa.jsonl
 │   ├── dpo_train.json
 │   └── dpo_train_scored.json
 └── brca_subtype/                   # BRCA 分型结果
-    ├── brca_subtype_coop.jsonl
-    ├── brca_subtype_comp.jsonl
+    ├── brca_subtype_rma.jsonl
+    ├── brca_subtype_hsa.jsonl
     └── brca_subtype_summary.json
 ```
 
@@ -320,7 +320,7 @@ results/
 | 想了解... | 先读... |
 |-----------|---------|
 | Agent 架构和推理逻辑 | `src/services/llava_agents.py` |
-| COOP/COMP 的 Prompt 模板 | `src/prompts/llava_prompts.py` |
+| RMA/HSA 的 Prompt 模板 | `src/prompts/llava_prompts.py` |
 | DPO 偏好对构造算法 | `src/data_process/dpo_builder.py` |
 | 评估指标计算 | `src/evaluation/metrics.py` |
 | 模型加载和推理工具 | `src/utils/inference.py` |

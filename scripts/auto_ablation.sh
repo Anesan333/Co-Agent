@@ -31,7 +31,7 @@ train_dpo() {
 }
 
 eval_model() {
-    local ckpt=$1 outdir=$2 label=$3 mode=${4:-comp}
+    local ckpt=$1 outdir=$2 label=$3 mode=${4:-hsa}
     log "EVAL $label ($mode): $ckpt"
     $PY $EVAL --mode $mode --lora custom --lora-path "$ckpt" --output-dir "$outdir" 2>&1 | grep -E "Saved|BLEU|ROUGE|METEOR|ACC|Done"
     log "EVAL $label done"
@@ -44,27 +44,27 @@ build_pairs() {
 import json, sys; from pathlib import Path; from collections import defaultdict
 ROOT=Path('$ROOT'); sys.path.insert(0, str(ROOT)); OUT=ROOT/'results/phase3_preference_data'
 cd,mp=defaultdict(lambda:defaultdict(str)),defaultdict(lambda:defaultdict(str))
-for fn,st in [('train_coop.jsonl',cd),('train_comp.jsonl',mp)]:
+for fn,st in [('train_rma.jsonl',cd),('train_hsa.jsonl',mp)]:
     with open(OUT/fn) as f:
         for l in f:
             if l.strip(): o=json.loads(l); st[o['question_id']][o['seed']]=o['output']
 with open(OUT/'train_data.json') as f: gm={e['question_id']:(e['prompt'],e['answer']) for e in json.load(f)}
-from src.data_process.dpo_builder import CoopCompAgent
-COOP_S=[42,1,2]; COMP_S=[42,123,456]; all=[]
-for cs in COOP_S:
-    for ms in COMP_S:
+from src.data_process.dpo_builder import TopologyPreferenceBuilder
+RMA_S=[42,1,2]; HSA_S=[42,123,456]; all=[]
+for cs in RMA_S:
+    for ms in HSA_S:
         cl,ml=[],[]
         for qid in cd:
             if cs in cd[qid] and ms in mp[qid]:
                 gp,ga=gm.get(qid,('',''))
                 cl.append({'question_id':qid,'output':cd[qid][cs],'ground_truth':ga,'prompt':gp})
                 ml.append({'question_id':qid,'output':mp[qid][ms],'ground_truth':ga,'prompt':gp})
-        agent=CoopCompAgent(weights=None,margin_threshold=$margin)
+        agent=TopologyPreferenceBuilder(weights=None,margin_threshold=$margin)
         pairs=agent.run(cl,ml,output_path=str(OUT/f'margin${margin}_{cs}_{ms}.json'),save_intermediate=False)
         if pairs:
-            for p in pairs: p.setdefault('metadata',{})['coop_seed']=cs; p['metadata']['comp_seed']=ms
+            for p in pairs: p.setdefault('metadata',{})['rma_seed']=cs; p['metadata']['hsa_seed']=ms
             all.extend(pairs)
-        print(f'  COOP_s{cs}xCOMP_s{ms}: {len(pairs) if pairs else 0} pairs',flush=True)
+        print(f'  RMA_s{cs}xHSA_s{ms}: {len(pairs) if pairs else 0} pairs',flush=True)
 with open('$outfile','w') as f: json.dump(all,f,indent=2,ensure_ascii=False)
 print(f'TOTAL: {len(all)} pairs',flush=True)
 "
@@ -76,7 +76,7 @@ sample_scale() {
     log "SAMPLE ${pct}% WSI"
     $PY -c "
 import json, random; from collections import defaultdict
-with open('$DATA/compo_dpo_train.json') as f: pairs=json.load(f)
+with open('$DATA/ctpl_train.json') as f: pairs=json.load(f)
 def wsi_of(p): return p.get('metadata',{}).get('question_id','')[:50]
 slides=sorted(set(wsi_of(p) for p in pairs))
 random.seed(42); random.shuffle(slides)
@@ -91,21 +91,21 @@ with open('$outfile','w') as f: json.dump(subset,f,indent=2,ensure_ascii=False)
 log "=== AUTO ABLATION START ==="
 
 # ── Step 1: margin=0.10 ──
-M10_PAIRS=$DATA/compo_dpo_train_margin010.json
-M10_OUT=$DATA/checkpoints/compo_dpo_margin010
+M10_PAIRS=$DATA/ctpl_train_margin010.json
+M10_OUT=$DATA/checkpoints/ctpl_margin010
 [ -f "$M10_PAIRS" ] || build_pairs 0.10 "$M10_PAIRS"
 [ -f "$(last_ckpt $M10_OUT)/adapter_config.json" ] 2>/dev/null || train_dpo "$M10_PAIRS" "$M10_OUT" "margin0.10"
 M10_CKPT=$(last_ckpt $M10_OUT)
-[ -f "$ABL/margin010/compo_dpo_comp_metrics.json" ] || eval_model "$M10_CKPT" "$ABL/margin010" "margin0.10" comp
+[ -f "$ABL/margin010/ctpl_hsa_metrics.json" ] || eval_model "$M10_CKPT" "$ABL/margin010" "margin0.10" hsa
 
 # ── Step 2: Data scale 25%, 50%, 75% ──
 for pct in 25 50 75; do
-    DSN=$DATA/compo_dpo_train_${pct}pct.json
-    DSOUT=$DATA/checkpoints/compo_dpo_${pct}pct
+    DSN=$DATA/ctpl_train_${pct}pct.json
+    DSOUT=$DATA/checkpoints/ctpl_${pct}pct
     [ -f "$DSN" ] || sample_scale $pct "$DSN"
     [ -f "$(last_ckpt $DSOUT)/adapter_config.json" ] 2>/dev/null || train_dpo "$DSN" "$DSOUT" "${pct}pct"
     CKPT=$(last_ckpt $DSOUT)
-    [ -f "$ABL/data_${pct}pct/compo_dpo_comp_metrics.json" ] || eval_model "$CKPT" "$ABL/data_${pct}pct" "${pct}pct" comp
+    [ -f "$ABL/data_${pct}pct/ctpl_hsa_metrics.json" ] || eval_model "$CKPT" "$ABL/data_${pct}pct" "${pct}pct" hsa
 done
 
 # ── Step 3: Summary ──
@@ -114,16 +114,16 @@ $PY -c "
 import json; from pathlib import Path
 ABL=Path('$ABL')
 # baseline from main results
-base_comp={'BLEU-1':0.409,'BLEU-4':0.177,'ROUGE-L':0.356,'METEOR':0.401,'ACC':0.462}
-# main ComPO (margin=0.05)
-with open('$ROOT/results/phase4_eval/compo_dpo_comp_metrics.json') as f: d=json.load(f)
-compo_005={k:sum(v)/len(v) for k,v in d.items() if k in ['BLEU-1','BLEU-4','ROUGE-L','METEOR','ACC']}
+base_hsa={'BLEU-1':0.409,'BLEU-4':0.177,'ROUGE-L':0.356,'METEOR':0.401,'ACC':0.462}
+# main CTPL (margin=0.05)
+with open('$ROOT/results/phase4_eval/ctpl_hsa_metrics.json') as f: d=json.load(f)
+ctpl_005={k:sum(v)/len(v) for k,v in d.items() if k in ['BLEU-1','BLEU-4','ROUGE-L','METEOR','ACC']}
 print(f\"{'Config':<20} {'BLEU-1':>8} {'BLEU-4':>8} {'ROUGE-L':>8} {'METEOR':>8} {'ACC':>8}\")
 print('-'*65)
-for n,m in [('Base+COMP',base_comp),('ComPO(m=0.05)',compo_005)]:
+for n,m in [('Base+HSA',base_hsa),('CTPL(m=0.05)',ctpl_005)]:
     print(f'{n:<20} {m[\"BLEU-1\"]:>8.4f} {m[\"BLEU-4\"]:>8.4f} {m[\"ROUGE-L\"]:>8.4f} {m[\"METEOR\"]:>8.4f} {m[\"ACC\"]:>8.4f}')
-for cfg,label in [('margin0','ComPO(m=0.00)'),('margin010','ComPO(m=0.10)'),('data_25pct','Data 25%'),('data_50pct','Data 50%'),('data_75pct','Data 75%')]:
-    mf=ABL/cfg/'compo_dpo_comp_metrics.json'
+for cfg,label in [('margin0','CTPL(m=0.00)'),('margin010','CTPL(m=0.10)'),('data_25pct','Data 25%'),('data_50pct','Data 50%'),('data_75pct','Data 75%')]:
+    mf=ABL/cfg/'ctpl_hsa_metrics.json'
     if mf.exists():
         with open(mf) as f: d=json.load(f)
         m={k:sum(v)/len(v) for k,v in d.items() if k in ['BLEU-1','BLEU-4','ROUGE-L','METEOR','ACC']}

@@ -1,12 +1,12 @@
 """
-dpo_builder.py — CoopCompAgent: 使用多指标评分构造 DPO 偏好对
+dpo_builder.py — TopologyPreferenceBuilder: 使用多指标评分构造 DPO 偏好对
 
 流程:
-  1. 加载 COOP 和 COMP 输出
+  1. 加载 RMA 和 HSA 输出
   2. 对每条输出计算 BLEU-1, BLEU-4, ROUGE-L, METEOR
   3. Min-Max 归一化每个指标
   4. 加权复合分 = Σ(w_i * norm_i)
-  5. 每对 (coop, comp) 中复合分高者 → chosen, 低者 → rejected
+  5. 每对 (rma, hsa) 中复合分高者 → chosen, 低者 → rejected
   6. 过滤 margin 过小的低质量对
   7. 输出 ms-swift 格式的 DPO 训练数据
 """
@@ -24,17 +24,18 @@ from src.evaluation.metrics import (
     compute_bleu1, compute_bleu4, compute_rouge_l, compute_meteor,
     normalize_text,
 )
+from configs.dpo_config import DPO_MARGIN_THRESHOLD
 
 
 # ══════════════════════════════════════════════════════════════════
-# CoopCompAgent
+# TopologyPreferenceBuilder
 # ══════════════════════════════════════════════════════════════════
 
-class CoopCompAgent:
+class TopologyPreferenceBuilder:
     """
     多指标 DPO 偏好对构造器。
 
-    使用 BLEU-1, BLEU-4, ROUGE-L, METEOR 四个指标对 COOP 和 COMP
+    使用 BLEU-1, BLEU-4, ROUGE-L, METEOR 四个指标对 RMA 和 HSA
     输出分别评分，归一化后加权复合，自动判优生成 DPO 训练数据。
     """
 
@@ -42,7 +43,7 @@ class CoopCompAgent:
 
     def __init__(self,
                  weights: Optional[Dict[str, float]] = None,
-                 margin_threshold: float = 0.05,
+                 margin_threshold: float = DPO_MARGIN_THRESHOLD,
                  metric_ref: str = "ground_truth",
                  output_format: str = "ms-swift"):
         """
@@ -72,27 +73,27 @@ class CoopCompAgent:
         }
 
     def score_all(self,
-                  coop_preds: List[Dict],
-                  comp_preds: List[Dict]) -> List[Dict]:
+                  rma_preds: List[Dict],
+                  hsa_preds: List[Dict]) -> List[Dict]:
         """
-        对所有样本计算 COOP 和 COMP 的各指标分数。
+        对所有样本计算 RMA 和 HSA 的各指标分数。
 
         Returns:
-            [{question_id, ground_truth, coop_output, comp_output,
-              coop_scores, comp_scores, prompt}, ...]
+            [{question_id, ground_truth, rma_output, hsa_output,
+              rma_scores, hsa_scores, prompt}, ...]
         """
-        # Build lookup for comp by question_id
-        comp_map = {p["question_id"]: p for p in comp_preds}
+        # Build lookup for hsa by question_id
+        hsa_map = {p["question_id"]: p for p in hsa_preds}
 
         results = []
-        for cp in coop_preds:
+        for cp in rma_preds:
             qid = cp["question_id"]
-            if qid not in comp_map:
+            if qid not in hsa_map:
                 continue
 
             gt = cp.get(self.metric_ref, "")
             coop_out = cp.get("output", "")
-            comp_out = comp_map[qid].get("output", "")
+            comp_out = hsa_map[qid].get("output", "")
             prompt = cp.get("prompt", "")
 
             if not gt or not coop_out or not comp_out:
@@ -102,10 +103,10 @@ class CoopCompAgent:
                 "question_id": qid,
                 "ground_truth": gt,
                 "prompt": prompt,
-                "coop_output": coop_out,
-                "comp_output": comp_out,
-                "coop_scores": self.score(gt, coop_out),
-                "comp_scores": self.score(gt, comp_out),
+                "rma_output": coop_out,
+                "hsa_output": comp_out,
+                "rma_scores": self.score(gt, coop_out),
+                "hsa_scores": self.score(gt, comp_out),
             })
 
         print(f"  Scored {len(results)} paired samples")
@@ -118,8 +119,8 @@ class CoopCompAgent:
         all_vals = {m: [] for m in self.METRIC_NAMES}
         for s in scored:
             for m in self.METRIC_NAMES:
-                all_vals[m].append(s["coop_scores"][m])
-                all_vals[m].append(s["comp_scores"][m])
+                all_vals[m].append(s["rma_scores"][m])
+                all_vals[m].append(s["hsa_scores"][m])
 
         self._norm_params = {}
         for m in self.METRIC_NAMES:
@@ -140,12 +141,12 @@ class CoopCompAgent:
     def normalize_scores(self, scored: List[Dict]) -> List[Dict]:
         """对分数做 Min-Max 归一化。"""
         for s in scored:
-            s["coop_norm"] = {
-                m: self._normalize(m, s["coop_scores"][m])
+            s["rma_norm"] = {
+                m: self._normalize(m, s["rma_scores"][m])
                 for m in self.METRIC_NAMES
             }
-            s["comp_norm"] = {
-                m: self._normalize(m, s["comp_scores"][m])
+            s["hsa_norm"] = {
+                m: self._normalize(m, s["hsa_scores"][m])
                 for m in self.METRIC_NAMES
             }
         return scored
@@ -159,8 +160,8 @@ class CoopCompAgent:
     def compute_composite(self, scored: List[Dict]) -> List[Dict]:
         """计算加权复合分。"""
         for s in scored:
-            s["coop_composite"] = self._composite(s["coop_norm"])
-            s["comp_composite"] = self._composite(s["comp_norm"])
+            s["rma_composite"] = self._composite(s["rma_norm"])
+            s["hsa_composite"] = self._composite(s["hsa_norm"])
         return scored
 
     # ── 判优 & 过滤 ──
@@ -175,26 +176,26 @@ class CoopCompAgent:
         """
         raw_pairs = []
         for s in scored:
-            cc = s["coop_composite"]
-            pc = s["comp_composite"]
+            cc = s["rma_composite"]
+            pc = s["hsa_composite"]
             margin = abs(cc - pc)
 
             if cc >= pc:
-                chosen_output = s["coop_output"]
-                rejected_output = s["comp_output"]
-                chosen_scores = s["coop_scores"]
-                rejected_scores = s["comp_scores"]
-                chosen_norm = s["coop_norm"]
-                rejected_norm = s["comp_norm"]
-                winner = "coop"
+                chosen_output = s["rma_output"]
+                rejected_output = s["hsa_output"]
+                chosen_scores = s["rma_scores"]
+                rejected_scores = s["hsa_scores"]
+                chosen_norm = s["rma_norm"]
+                rejected_norm = s["hsa_norm"]
+                winner = "rma"
             else:
-                chosen_output = s["comp_output"]
-                rejected_output = s["coop_output"]
-                chosen_scores = s["comp_scores"]
-                rejected_scores = s["coop_scores"]
-                chosen_norm = s["comp_norm"]
-                rejected_norm = s["coop_norm"]
-                winner = "comp"
+                chosen_output = s["hsa_output"]
+                rejected_output = s["rma_output"]
+                chosen_scores = s["hsa_scores"]
+                rejected_scores = s["rma_scores"]
+                chosen_norm = s["hsa_norm"]
+                rejected_norm = s["rma_norm"]
+                winner = "hsa"
 
             raw_pairs.append({
                 "question_id": s["question_id"],
@@ -255,28 +256,28 @@ class CoopCompAgent:
     # ── 完整流程 ──
 
     def run(self,
-            coop_preds: List[Dict],
-            comp_preds: List[Dict],
+            rma_preds: List[Dict],
+            hsa_preds: List[Dict],
             output_path: str = "dpo_train.json",
             save_intermediate: bool = True) -> List[Dict]:
         """
         完整流程：评分 → 归一化 → 复合分 → 判优 → 过滤 → 输出。
 
         Args:
-            coop_preds: COOP 预测列表 [{"question_id", "output", "ground_truth", ...}]
-            comp_preds: COMP 预测列表
+            rma_preds: RMA 预测列表 [{"question_id", "output", "ground_truth", ...}]
+            hsa_preds: HSA 预测列表
             output_path: DPO 数据输出路径
             save_intermediate: 是否保存中间打分结果
         Returns:
             DPO 格式数据列表
         """
         print("=" * 60)
-        print("CoopCompAgent: Constructing DPO Preference Pairs")
+        print("TopologyPreferenceBuilder: Constructing DPO Preference Pairs")
         print("=" * 60)
 
         # 1. Score all
         print("\n[1/5] Scoring all outputs (BLEU-1/4, ROUGE-L, METEOR)...")
-        scored = self.score_all(coop_preds, comp_preds)
+        scored = self.score_all(rma_preds, hsa_preds)
         if not scored:
             print("  No paired samples found!")
             return []
@@ -310,12 +311,12 @@ class CoopCompAgent:
             for s in scored:
                 inter_data.append({
                     "question_id": s["question_id"],
-                    "coop_scores": s["coop_scores"],
-                    "comp_scores": s["comp_scores"],
-                    "coop_norm": s["coop_norm"],
-                    "comp_norm": s["comp_norm"],
-                    "coop_composite": s["coop_composite"],
-                    "comp_composite": s["comp_composite"],
+                    "rma_scores": s["rma_scores"],
+                    "hsa_scores": s["hsa_scores"],
+                    "rma_norm": s["rma_norm"],
+                    "hsa_norm": s["hsa_norm"],
+                    "rma_composite": s["rma_composite"],
+                    "hsa_composite": s["hsa_composite"],
                 })
             with open(inter_path, "w") as f:
                 json.dump(inter_data, f, indent=2, ensure_ascii=False)
@@ -325,8 +326,8 @@ class CoopCompAgent:
         winners = defaultdict(int)
         for p in pairs:
             winners[p["winner"]] += 1
-        print(f"\n  Summary: coop won {winners.get('coop', 0)}, "
-              f"comp won {winners.get('comp', 0)}")
+        print(f"\n  Summary: rma won {winners.get('rma', 0)}, "
+              f"hsa won {winners.get('hsa', 0)}")
 
         margins = [p["margin"] for p in pairs]
         print(f"  Margin: mean={np.mean(margins):.4f}, "
@@ -346,16 +347,16 @@ def load_jsonl(path: str) -> List[Dict]:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="CoopCompAgent: Build DPO preference pairs from COOP/COMP outputs"
+        description="TopologyPreferenceBuilder: Build DPO preference pairs from RMA/HSA outputs"
     )
-    parser.add_argument("--coop", type=str, default="results/report_comparison_retry/coop.jsonl",
-                        help="COOP predictions JSONL")
-    parser.add_argument("--comp", type=str, default="results/report_comparison_retry/comp.jsonl",
-                        help="COMP predictions JSONL")
+    parser.add_argument("--rma", type=str, default="results/report_comparison_retry/rma.jsonl",
+                        help="RMA predictions JSONL")
+    parser.add_argument("--hsa", type=str, default="results/report_comparison_retry/hsa.jsonl",
+                        help="HSA predictions JSONL")
     parser.add_argument("--output", "-o", type=str, default="dpo_train.json",
                         help="Output DPO training data path")
-    parser.add_argument("--margin", type=float, default=0.05,
-                        help="Minimum margin threshold (default: 0.05)")
+    parser.add_argument("--margin", type=float, default=DPO_MARGIN_THRESHOLD,
+                        help=f"Minimum margin threshold (default: {DPO_MARGIN_THRESHOLD})")
     parser.add_argument("--weights", type=str, default=None,
                         help="Comma-separated weights: BLEU-1,BLEU-4,ROUGE-L,METEOR (default: 0.25 each)")
     args = parser.parse_args()
@@ -375,22 +376,22 @@ def main():
         }
 
     # Load data
-    print(f"Loading COOP from {args.coop}...")
-    coop_preds = load_jsonl(args.coop)
-    print(f"  {len(coop_preds)} samples")
+    print(f"Loading RMA from {args.rma}...")
+    rma_preds = load_jsonl(args.rma)
+    print(f"  {len(rma_preds)} samples")
 
-    print(f"Loading COMP from {args.comp}...")
-    comp_preds = load_jsonl(args.comp)
-    print(f"  {len(comp_preds)} samples")
+    print(f"Loading HSA from {args.hsa}...")
+    hsa_preds = load_jsonl(args.hsa)
+    print(f"  {len(hsa_preds)} samples")
 
     # Build agent
-    agent = CoopCompAgent(
+    agent = TopologyPreferenceBuilder(
         weights=weights,
         margin_threshold=args.margin,
     )
 
     # Run
-    agent.run(coop_preds, comp_preds, output_path=args.output)
+    agent.run(rma_preds, hsa_preds, output_path=args.output)
 
 
 if __name__ == "__main__":

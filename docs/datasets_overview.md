@@ -1,6 +1,6 @@
 # yuyu 项目数据集全景分析
 
-> 基于 `data/` 目录当前结构，分析项目现有数据集的任务类型、输入输出格式、Encoder 适配性及 COOP/COMP → DPO 数据流。
+> 基于 `data/` 目录当前结构，分析项目现有数据集的任务类型、输入输出格式、Encoder 适配性及 RMA/HSA → DPO 数据流。
 
 ---
 
@@ -113,7 +113,7 @@ data/
 
 **特征覆盖:** 7,690/7,690 标注与特征 100% 精确匹配（`id` ↔ `{id}.pt`）
 
-> ✅ 这是 COOP/COMP → DPO 的**核心数据集**，全部为 Report 生成任务。
+> ✅ 这是 RMA/HSA → DPO 的**核心数据集**，全部为 Report 生成任务。
 
 ---
 
@@ -130,7 +130,7 @@ data/
 
 **Encoder:** UNI → [12433, 1024] per slide
 
-> ⚠️ 推理后端是 **AgentMLP**（非 LLM），不属于 COOP/COMP WSI-LLaVA 评测范围。
+> ⚠️ 推理后端是 **AgentMLP**（非 LLM），不属于 RMA/HSA WSI-LLaVA 评测范围。
 
 ---
 
@@ -288,7 +288,7 @@ Allocator 可以物理截断到 2048 个 patch，但 **特征空间语义不同*
 
 ---
 
-## 六、COOP/COMP → DPO 完整数据流
+## 六、RMA/HSA → DPO 完整数据流
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -303,13 +303,13 @@ Allocator 可以物理截断到 2048 个 patch，但 **特征空间语义不同*
 │       │     │                                                │
 │       │     └─ Allocator(patchs_num=2048) 自动截断           │
 │       │           │                                          │
-│       │           ├── COOP (4-agent pipeline)                │
+│       │           ├── RMA (4-agent pipeline)                │
 │       │           │     scan → analysis → diagnosis → report │
 │       │           │     → output_A (注意: 存在误差累积)      │
 │       │           │                                          │
-│       │           └── COMP (single agent, 主力)              │
+│       │           └── HSA (single agent, 主力)              │
 │       │                 端到端病理报告生成                     │
-│       │                 → output_B (实际效果优于 COOP)        │
+│       │                 → output_B (实际效果优于 RMA)        │
 │       │                 │                                    │
 │       │                 ├─ BLEU-1/4, ROUGE-L, METEOR vs GT  │
 │       │                 ├─ Min-Max 归一化 → 加权复合分       │
@@ -380,4 +380,4 @@ lib/LLaVA/                                                # LLaVA 推理库
 1. **DINOv2 vs GigaPath 特征空间不匹配** — 见 4.3 节，建议方案 A 或先做对比实验
 2. **CONCH 权重未在 yuyu 内** — `/workspace/zhuo/conchv1_5/pytorch_model_vision.bin` (1.2 GB)，如需使用 CONCH 特征提取需拷贝
 3. **WSI-VQA GigaPath 特征仅 14/86 slides** — 如需用 GigaPath 统一评测 WSI-VQA，需扩大提取
-4. **BRCA PathClaw 使用 MLP 而非 LLM** — 不在当前 COOP/COMP WSI-LLaVA 评测范围内，属于独立子项目
+4. **BRCA PathClaw 使用 MLP 而非 LLM** — 不在当前 RMA/HSA WSI-LLaVA 评测范围内，属于独立子项目

@@ -1,7 +1,7 @@
 # PathClaw 实验计划
 
 > 本文档用于指导项目中的实验实现与结果整理。  
-> 当前论文不研究 COOP 内部的阶段级误差累积，重点验证：**不同 Agent 架构产生的跨路径偏好数据，是否能够有效提升共享 WSI-LLaVA 后端。**
+> 当前论文不研究 RMA 内部的阶段级误差累积，重点验证：**不同 Agent 架构产生的跨路径偏好数据，是否能够有效提升共享 WSI-LLaVA 后端。**
 
 ---
 
@@ -9,17 +9,17 @@
 
 PathClaw 包含两条使用同一 WSI-LLaVA 后端的推理路径：
 
-- **COOP**：`Scan → Analysis → Diagnosis → Report` 的四阶段协作式推理。
-- **COMP**：单 Agent 端到端生成完整病理报告。
+- **RMA**：`Scan → Analysis → Diagnosis → Report` 的四阶段协作式推理。
+- **HSA**：单 Agent 端到端生成完整病理报告。
 
-当前实验结果表明，COMP 在多数 Report 生成指标上优于 COOP。因此，本论文不预设 COOP 一定优于 COMP，而是研究：
+当前实验结果表明，HSA 在多数 Report 生成指标上优于 RMA。因此，本论文不预设 RMA 一定优于 HSA，而是研究：
 
-1. COOP 与 COMP 是否会产生具有明显差异的候选报告；
+1. RMA 与 HSA 是否会产生具有明显差异的候选报告；
 2. 这些跨架构输出能否构成有效的 DPO 偏好对；
-3. 跨架构 ComPO 是否优于不进行 DPO；
-4. 跨架构 ComPO 是否优于同架构 Self-DPO；
+3. 跨架构 CTPL 是否优于不进行 DPO；
+4. 跨架构 CTPL 是否优于同架构 ITPL；
 5. margin 过滤是否能够提升偏好数据质量；
-6. DPO 后的共享模型是否能够同时改善 COOP 和 COMP。
+6. DPO 后的共享模型是否能够同时改善 RMA 和 HSA。
 
 ---
 
@@ -53,7 +53,7 @@ PathClaw 包含两条使用同一 WSI-LLaVA 后端的推理路径：
 | Validation | 769 |
 | Test | 1,538 |
 | 标注类型 | WSI–病理报告 |
-| 原计划用途 | ComPO/DPO 偏好对生成 |
+| 原计划用途 | CTPL/DPO 偏好对生成 |
 | 当前特征 | DINOv2 `.pt` |
 | 当前问题 | 与 WSI-LLaVA 原生 GigaPath 特征空间不一致 |
 
@@ -72,7 +72,7 @@ PathClaw 包含两条使用同一 WSI-LLaVA 后端的推理路径：
 | Report 标注 | 9,748 条 |
 | 当前已有 GigaPath 特征 | 527 个 slide |
 | 标注与特征交集 | 约 319 个 slide |
-| 当前用途 | 低资源 ComPO 训练、流程验证、消融实验 |
+| 当前用途 | 低资源 CTPL 训练、流程验证、消融实验 |
 
 使用规则：
 
@@ -92,11 +92,11 @@ PathClaw 包含两条使用同一 WSI-LLaVA 后端的推理路径：
 
 主要用于比较：
 
-- Base + COOP；
-- Base + COMP；
-- ComPO-DPO + COOP；
-- ComPO-DPO + COMP；
-- Self-DPO + COMP。
+- Base + RMA；
+- Base + HSA；
+- CTPL-DPO + RMA；
+- CTPL-DPO + HSA；
+- ITPL + HSA。
 
 ### 3.4 WSI-Bench Test
 
@@ -127,14 +127,14 @@ PathClaw 包含两条使用同一 WSI-LLaVA 后端的推理路径：
 
 ## 4. 偏好对构建
 
-### 4.1 标准 ComPO
+### 4.1 标准 CTPL
 
-对同一张 WSI 分别运行 COOP 和 COMP：
+对同一张 WSI 分别运行 RMA 和 HSA：
 
 ```text
 WSI feature
-├── COOP → y_coop
-└── COMP → y_comp
+├── RMA → y_rma
+└── HSA → y_hsa
 ```
 
 分别计算：
@@ -147,8 +147,8 @@ WSI feature
 经过 Min-Max 归一化后得到综合分：
 
 ```text
-score_coop
-score_comp
+score_rma
+score_hsa
 ```
 
 偏好标签：
@@ -156,7 +156,7 @@ score_comp
 ```text
 chosen   = 分数更高的输出
 rejected = 分数更低的输出
-margin   = abs(score_coop - score_comp)
+margin   = abs(score_rma - score_hsa)
 ```
 
 默认过滤：
@@ -168,29 +168,29 @@ margin ≥ 0.05 → 保留
 
 注意：
 
-- 不预设 COOP 或 COMP 必须成为 chosen；
+- 不预设 RMA 或 HSA 必须成为 chosen；
 - chosen 仅由与 Ground Truth 的综合指标决定；
 - 必须保存原始各项指标、归一化指标、综合分和 margin；
-- 必须记录 chosen 来自 COOP 还是 COMP。
+- 必须记录 chosen 来自 RMA 还是 HSA。
 
-### 4.2 COMP Self-DPO
+### 4.2 HSA ITPL
 
-作为关键对照，让 COMP 对同一张 WSI 使用不同随机种子生成两次：
+作为关键对照，让 HSA 对同一张 WSI 使用不同随机种子生成两次：
 
 ```text
-COMP(seed_1) → y_comp_1
-COMP(seed_2) → y_comp_2
+HSA(seed_1) → y_hsa_1
+HSA(seed_2) → y_hsa_2
 ```
 
-使用与 ComPO 完全相同的评分、归一化和 margin 规则构造偏好对。
+使用与 CTPL 完全相同的评分、归一化和 margin 规则构造偏好对。
 
 目的：
 
-> 判断性能提升究竟来自 DPO 本身，还是来自 COOP–COMP 两种异构推理路径提供的跨架构差异。
+> 判断性能提升究竟来自 DPO 本身，还是来自 RMA–HSA 两种异构推理路径提供的跨架构差异。
 
 控制要求：
 
-- 与 ComPO 使用相同的 unique WSI；
+- 与 CTPL 使用相同的 unique WSI；
 - preference pair 数量尽量一致；
 - 训练参数完全一致；
 - 评估方式完全一致。
@@ -203,29 +203,29 @@ COMP(seed_2) → y_comp_2
 
 | ID | 训练模型 | 推理架构 | 用途 |
 |---|---|---|---|
-| E1 | Base WSI-LLaVA | COMP | 当前强单 Agent 基线 |
-| E2 | Base WSI-LLaVA | COOP | 四阶段协作基线 |
-| E3 | ComPO-DPO | COMP | 检查 DPO 对强路径的提升 |
-| E4 | ComPO-DPO | COOP | 检查 DPO 对协作路径的提升 |
-| E5 | COMP Self-DPO | COMP | 同架构 DPO 对照 |
+| E1 | Base WSI-LLaVA | HSA | 当前强单 Agent 基线 |
+| E2 | Base WSI-LLaVA | RMA | 四阶段协作基线 |
+| E3 | CTPL-DPO | HSA | 检查 DPO 对强路径的提升 |
+| E4 | CTPL-DPO | RMA | 检查 DPO 对协作路径的提升 |
+| E5 | HSA ITPL | HSA | 同架构 DPO 对照 |
 
 主表建议：
 
 | Method | BLEU-1 | BLEU-4 | ROUGE-L | METEOR | ACC |
 |---|---:|---:|---:|---:|---:|
-| Base + COMP |  |  |  |  |  |
-| Base + COOP |  |  |  |  |  |
-| COMP Self-DPO + COMP |  |  |  |  |  |
-| ComPO-DPO + COMP |  |  |  |  |  |
-| ComPO-DPO + COOP |  |  |  |  |  |
+| Base + HSA |  |  |  |  |  |
+| Base + RMA |  |  |  |  |  |
+| HSA ITPL + HSA |  |  |  |  |  |
+| CTPL-DPO + HSA |  |  |  |  |  |
+| CTPL-DPO + RMA |  |  |  |  |  |
 
 主要结论应围绕以下问题展开：
 
-1. COMP 是否稳定优于 COOP；
-2. ComPO 是否优于 Base；
-3. ComPO 是否优于 COMP Self-DPO；
-4. ComPO 后 COOP 与 COMP 是否都能提升；
-5. ComPO 是否缩小或扩大 COOP 与 COMP 的差距。
+1. HSA 是否稳定优于 RMA；
+2. CTPL 是否优于 Base；
+3. CTPL 是否优于 HSA ITPL；
+4. CTPL 后 RMA 与 HSA 是否都能提升；
+5. CTPL 是否缩小或扩大 RMA 与 HSA 的差距。
 
 ---
 
@@ -245,8 +245,8 @@ COMP(seed_2) → y_comp_2
 
 - unique WSI 数量；
 - preference pair 数量；
-- COOP chosen 比例；
-- COMP chosen 比例；
+- RMA chosen 比例；
+- HSA chosen 比例；
 - 平均 margin；
 - margin 中位数；
 - 下游评估指标。
@@ -278,7 +278,7 @@ COMP(seed_2) → y_comp_2
 
 目标：
 
-> 评估 ComPO 在低资源条件下的样本效率。
+> 评估 CTPL 在低资源条件下的样本效率。
 
 ### 6.3 偏好来源消融
 
@@ -286,23 +286,23 @@ COMP(seed_2) → y_comp_2
 
 | 方法 | chosen/rejected 来源 |
 |---|---|
-| COMP Self-DPO | COMP vs COMP |
-| ComPO | COOP vs COMP |
+| HSA ITPL | HSA vs HSA |
+| CTPL | RMA vs HSA |
 
 可选增加：
 
 | 方法 | chosen/rejected 来源 |
 |---|---|
-| COOP Self-DPO | COOP vs COOP |
+| RMA ITPL | RMA vs RMA |
 | Random Pair | 随机指定 chosen/rejected |
 
 其中 Random Pair 只用于验证错误偏好是否会破坏训练，不作为正式方法。
 
 ---
 
-## 7. 可选算法增强：Conflict-Aware ComPO
+## 7. 可选算法增强：Conflict-Aware CTPL
 
-当前 ComPO 对所有通过 margin 的样本等权训练。
+当前 CTPL 对所有通过 margin 的样本等权训练。
 
 可选增强为：
 
@@ -311,7 +311,7 @@ COMP(seed_2) → y_comp_2
 定义：
 
 ```text
-delta_i = abs(score_coop_i - score_comp_i)
+delta_i = abs(score_rma_i - score_hsa_i)
 ```
 
 可采用分段权重：
@@ -330,7 +330,7 @@ delta_i = abs(score_coop_i - score_comp_i)
 高 margin pair   → 保留 3 次
 ```
 
-该实验为可选项。优先完成标准 ComPO、Self-DPO 和 margin 消融。
+该实验为可选项。优先完成标准 CTPL、ITPL 和 margin 消融。
 
 ---
 
@@ -343,16 +343,16 @@ num_unique_wsi
 num_raw_pairs
 num_filtered_pairs
 pass_rate
-coop_chosen_count
-comp_chosen_count
-coop_chosen_ratio
-comp_chosen_ratio
+rma_chosen_count
+hsa_chosen_count
+rma_chosen_ratio
+hsa_chosen_ratio
 mean_margin
 median_margin
 margin_q25
 margin_q75
-mean_coop_length
-mean_comp_length
+mean_rma_length
+mean_hsa_length
 ```
 
 还应分别统计各指标胜率：
@@ -361,19 +361,19 @@ mean_comp_length
 coop_bleu1_win_ratio
 coop_bleu4_win_ratio
 coop_rougel_win_ratio
-coop_meteor_win_ratio
+rma_meteor_win_ratio
 
 comp_bleu1_win_ratio
 comp_bleu4_win_ratio
 comp_rougel_win_ratio
-comp_meteor_win_ratio
+hsa_meteor_win_ratio
 ```
 
 需要特别检查：
 
-- COMP 是否因为输出更短而获得更高指标；
+- HSA 是否因为输出更短而获得更高指标；
 - chosen 是否与输出长度高度相关；
-- COOP/COMP 胜率是否极度失衡；
+- RMA/HSA 胜率是否极度失衡；
 - 不同 margin 阈值是否改变 chosen 来源分布。
 
 ---
@@ -390,11 +390,11 @@ WSI-Bench Test_report
 
 比较：
 
-- Base + COOP；
-- Base + COMP；
-- Self-DPO + COMP；
-- ComPO + COOP；
-- ComPO + COMP。
+- Base + RMA；
+- Base + HSA；
+- ITPL + HSA；
+- CTPL + RMA；
+- CTPL + HSA。
 
 ### 9.2 全部题型
 
@@ -420,10 +420,10 @@ WSI-Bench Subtype
 
 比较：
 
-- Base + COOP；
-- Base + COMP；
-- ComPO + COOP；
-- ComPO + COMP。
+- Base + RMA；
+- Base + HSA；
+- CTPL + RMA；
+- CTPL + HSA。
 
 该实验作为辅助结果，不应替代 Report 主任务。
 
@@ -440,13 +440,13 @@ WSI-Bench Subtype
 - [ ] train/val/test 无 slide-level 重叠；
 - [ ] train/val/test 无 patient-level 重叠；
 - [ ] Ground Truth 加载无空值；
-- [ ] COOP 与 COMP 使用同一张 WSI。
+- [ ] RMA 与 HSA 使用同一张 WSI。
 
 ### 模型检查
 
 - [ ] Base checkpoint 一致；
 - [ ] Allocator 在模型加载前正确初始化；
-- [ ] COOP 与 COMP 共用同一视觉后端；
+- [ ] RMA 与 HSA 共用同一视觉后端；
 - [ ] DPO reference model 与 policy model 初始化一致；
 - [ ] LoRA target modules 正确；
 - [ ] DPO 后 checkpoint 可被正常重新加载；
@@ -470,19 +470,19 @@ WSI-Bench Subtype
 ```text
 results/
 ├── base_eval/
-│   ├── base_coop.jsonl
-│   ├── base_comp.jsonl
+│   ├── base_rma.jsonl
+│   ├── base_hsa.jsonl
 │   └── summary.json
 │
 ├── preference_data/
 │   ├── compo/
-│   │   ├── coop_outputs.jsonl
-│   │   ├── comp_outputs.jsonl
+│   │   ├── rma_outputs.jsonl
+│   │   ├── hsa_outputs.jsonl
 │   │   ├── dpo_train.json
 │   │   ├── dpo_train_scored.json
 │   │   └── statistics.json
 │   │
-│   └── comp_self_dpo/
+│   └── comp_itpl/
 │       ├── comp_seed1.jsonl
 │       ├── comp_seed2.jsonl
 │       ├── dpo_train.json
@@ -490,13 +490,13 @@ results/
 │       └── statistics.json
 │
 ├── checkpoints/
-│   ├── compo_dpo/
-│   └── comp_self_dpo/
+│   ├── ctpl/
+│   └── comp_itpl/
 │
 ├── main_results/
 │   ├── compo_comp.jsonl
 │   ├── compo_coop.jsonl
-│   ├── self_dpo_comp.jsonl
+│   ├── itpl_comp.jsonl
 │   └── summary.json
 │
 └── ablations/
@@ -512,7 +512,7 @@ results/
 
 ### 第一阶段：流程验证
 
-- [ ] 用 20 条数据跑通 COOP 与 COMP；
+- [ ] 用 20 条数据跑通 RMA 与 HSA；
 - [ ] 检查评分与 chosen/rejected；
 - [ ] 用少量 pair 跑通 DPO；
 - [ ] 检查 LoRA checkpoint 加载；
@@ -520,23 +520,23 @@ results/
 
 ### 第二阶段：基线实验
 
-- [ ] Base + COOP；
-- [ ] Base + COMP；
+- [ ] Base + RMA；
+- [ ] Base + HSA；
 - [ ] 保存完整输出；
-- [ ] 统计 COOP/COMP 性能差异。
+- [ ] 统计 RMA/HSA 性能差异。
 
 ### 第三阶段：偏好数据
 
-- [ ] 生成标准 ComPO pairs；
+- [ ] 生成标准 CTPL pairs；
 - [ ] 统计 chosen 来源和 margin；
-- [ ] 生成 COMP Self-DPO pairs；
+- [ ] 生成 HSA ITPL pairs；
 - [ ] 控制两组 pair 数量一致。
 
 ### 第四阶段：DPO 主实验
 
-- [ ] 训练 ComPO-DPO；
-- [ ] 训练 COMP Self-DPO；
-- [ ] 分别使用 COOP 和 COMP 推理；
+- [ ] 训练 CTPL-DPO；
+- [ ] 训练 HSA ITPL；
+- [ ] 分别使用 RMA 和 HSA 推理；
 - [ ] 在 Test_report 上评估。
 
 ### 第五阶段：消融
@@ -545,7 +545,7 @@ results/
 - [ ] margin = 0.05；
 - [ ] margin = 0.10；
 - [ ] 数据规模曲线；
-- [ ] 可选 Conflict-Aware ComPO。
+- [ ] 可选 Conflict-Aware CTPL。
 
 ### 第六阶段：扩展评估
 
@@ -559,25 +559,25 @@ results/
 
 当时间和资源有限时，至少完成：
 
-1. Base + COOP；
-2. Base + COMP；
-3. COOP/COMP winner 与 margin 统计；
-4. 标准 ComPO-DPO；
-5. ComPO-DPO + COMP；
-6. ComPO-DPO + COOP；
-7. COMP Self-DPO；
+1. Base + RMA；
+2. Base + HSA；
+3. RMA/HSA winner 与 margin 统计；
+4. 标准 CTPL-DPO；
+5. CTPL-DPO + HSA；
+6. CTPL-DPO + RMA；
+7. HSA ITPL；
 8. `margin = 0 / 0.05 / 0.10` 消融。
 
 需要形成以下完整论证链：
 
 ```text
-COOP 与 COMP 产生不同输出
+RMA 与 HSA 产生不同输出
         ↓
 Ground Truth 可以自动判定跨路径偏好
         ↓
-ComPO 优于未进行 DPO 的 Base
+CTPL 优于未进行 DPO 的 Base
         ↓
-ComPO 优于同架构 COMP Self-DPO
+CTPL 优于同架构 HSA ITPL
         ↓
 合理的 margin 过滤能够提高训练信号质量
 ```
@@ -588,7 +588,7 @@ ComPO 优于同架构 COMP Self-DPO
 
 本篇论文暂不研究：
 
-- COOP 中错误最早出现在哪个阶段；
+- RMA 中错误最早出现在哪个阶段；
 - 错误如何从 Scan 传播到 Report；
 - 中间文本是否稀释视觉特征；
 - 阶段级 reward；
@@ -605,7 +605,7 @@ Understanding and Mitigating Error Propagation
 in Sequential Multimodal Agent Systems
 ```
 
-本篇只可将误差累积描述为可能存在的局限，不应声称 ComPO 已经直接解决阶段级误差传播。
+本篇只可将误差累积描述为可能存在的局限，不应声称 CTPL 已经直接解决阶段级误差传播。
 
 ---
 
@@ -613,20 +613,20 @@ in Sequential Multimodal Agent Systems
 
 建议统一使用：
 
-- **COOP**：structured cooperative pathway；
-- **COMP**：holistic diagnostic pathway；
-- **ComPO**：cross-path preference construction and post-training framework；
+- **RMA**：structured cooperative pathway；
+- **HSA**：holistic diagnostic pathway；
+- **CTPL**：cross-path preference construction and post-training framework；
 - **DPO**：preference-based post-training；
 - **核心贡献**：利用异构 Agent 拓扑产生的输出差异构建偏好监督。
 
 不要写成：
 
-- COOP 天然比 COMP 更可靠；
-- COMP 仅作为消融对照；
-- ComPO 提出了全新的 DPO 数学损失；
+- RMA 天然比 HSA 更可靠；
+- HSA 仅作为消融对照；
+- CTPL 提出了全新的 DPO 数学损失；
 - BLEU/ROUGE 提升直接证明误差累积被解决；
-- COMP 在推理阶段主动审计并纠正了 COOP。
+- HSA 在推理阶段主动审计并纠正了 RMA。
 
 推荐表述：
 
-> COOP and COMP instantiate structured and holistic diagnostic pathways, respectively. ComPO ranks their outputs according to ground-truth alignment and performs preference-based post-training, regardless of which pathway produces the preferred response.
+> RMA and HSA instantiate structured and holistic diagnostic pathways, respectively. CTPL ranks their outputs according to ground-truth alignment and performs preference-based post-training, regardless of which pathway produces the preferred response.

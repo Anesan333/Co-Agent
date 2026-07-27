@@ -1,6 +1,6 @@
 # 目标 1,500-2,000 DPO Pairs 替代方案
 
-> 基于实测数据：pass rate 82.6%（500条→413对），COOP+COMP 推理速度 ~37s/条
+> 基于实测数据：pass rate 82.6%（500条→413对），RMA+HSA 推理速度 ~37s/条
 
 ---
 
@@ -38,7 +38,7 @@
 
 ## 方案 C：WSI-Bench GigaPath 路径（特征原生对齐）
 
-**思路：** 利用已有 527 个 GigaPath 特征 slide，用 WSI-Bench 中的开放生成类问题跑 COOP+COMP。
+**思路：** 利用已有 527 个 GigaPath 特征 slide，用 WSI-Bench 中的开放生成类问题跑 RMA+HSA。
 
 ```text
 数据组成:
@@ -70,7 +70,7 @@
 # 核心逻辑 (~80行)
 # 1. 从 WSI-Bench-train.json 筛选 Report + Conversation 项
 # 2. 匹配 data/wsi-bench/features/gigapath/ 中的 .pt 文件
-# 3. 提取 human prompt + gpt answer → 适配 COOP/COMP 接口
+# 3. 提取 human prompt + gpt answer → 适配 RMA/HSA 接口
 # 4. 运行推理 → DPO 构建
 ```
 
@@ -124,8 +124,8 @@ Phase 2: HistGen DINOv2 补量 (~300 pairs)
 # 1. 新建脚本 scripts/run_wsibench_dpo.py
 #    - 从 WSI-Bench-train.json 提取 Report + Conversation
 #    - 匹配 GigaPath 特征
-#    - 适配 conversations 格式 → COOP/COMP prompt
-#    - 复用现有 CoopCompAgent → DPO 构建
+#    - 适配 conversations 格式 → RMA/HSA prompt
+#    - 复用现有 TopologyPreferenceBuilder → DPO 构建
 
 # 2. 运行
 python scripts/run_wsibench_dpo.py --max-samples 1455

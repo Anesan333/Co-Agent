@@ -38,7 +38,7 @@ HistGen 标注中的 `image_path` 字段指向 `/storage/Pathology/wsi-report/ws
 | 项目 | 时间 | 磁盘 |
 |------|------|------|
 | 特征提取 | ~64 GPU 小时 (2.7 天) | 23 GB |
-| COOP+COMP 推理 | ~79 GPU 小时 (3.3 天) | < 50 MB (JSONL) |
+| RMA+HSA 推理 | ~79 GPU 小时 (3.3 天) | < 50 MB (JSONL) |
 | DPO 对构建 | < 1 分钟 (CPU) | ~20 MB (JSON) |
 | **总计** | **~143 GPU 小时 (≈ 6 天单卡)** | **~23 GB** |
 
@@ -50,7 +50,7 @@ HistGen 标注中的 `image_path` 字段指向 `/storage/Pathology/wsi-report/ws
 
 ### 目标
 
-使用 WSI-Bench train.json 中的 Report 任务（9,748 条）替代 HistGen，用已有 GigaPath 特征直接跑 COOP+COMP → DPO。
+使用 WSI-Bench train.json 中的 Report 任务（9,748 条）替代 HistGen，用已有 GigaPath 特征直接跑 RMA+HSA → DPO。
 
 ### 前置条件
 
@@ -77,8 +77,8 @@ WSI-Bench train 中的 Report slide 总数:   9,748
 | 项目 | 数值 |
 |------|------|
 | 可用 Report 条数 | 319 |
-| COOP 推理 | ~1.8 小时 |
-| COMP 推理 | ~1.5 小时 |
+| RMA 推理 | ~1.8 小时 |
+| HSA 推理 | ~1.5 小时 |
 | DPO pairs (83% pass) | **~260 对** |
 | 磁盘占用 | 几乎为零（特征已存在） |
 
@@ -91,7 +91,7 @@ WSI-Bench train 中的 Report slide 总数:   9,748
 | 项目 | 时间 | 磁盘 |
 |------|------|------|
 | GigaPath 提取 7,200 slides | ~60 GPU 小时 | ~22 GB |
-| COOP+COMP 推理 7,500 条 | ~77 GPU 小时 | < 50 MB |
+| RMA+HSA 推理 7,500 条 | ~77 GPU 小时 | < 50 MB |
 | **总计** | **~137 GPU 小时 (≈ 5.7 天)** | **~22 GB** |
 
 ---
@@ -120,7 +120,7 @@ WSI-Bench train 中的 Report slide 总数:   9,748
 
 当前 `run_histgen_dpo_v2_auto.py` 已产出 413 对（500 条推理），全量 7,690 条预期 ~6,380 对。DINOv2 特征空间不匹配的问题可通过以下方式评估：
 
-1. **对比实验：** 挑选 10 个既有 GigaPath 又有 DINOv2 特征的 slide，分别跑 COOP+COMP，对比 BLEU/ROUGE-L 差异
+1. **对比实验：** 挑选 10 个既有 GigaPath 又有 DINOv2 特征的 slide，分别跑 RMA+HSA，对比 BLEU/ROUGE-L 差异
 2. 如果差异 < 5%，DINOv2 方案可接受，直接扩展至全量
 3. 如果差异大，再考虑投入资源做方案 A 或 B
 

@@ -98,22 +98,22 @@ def create_allocator(num_experts: int = 32, top_k: int = 1,
 # Agent Pipeline 构建
 # ══════════════════════════════════════════════════════════════════
 
-def build_llava_pipeline(model, tokenizer, agent_type: str = "coop",
+def build_llava_pipeline(model, tokenizer, agent_type: str = "rma",
                          temperature: float = 0.2, top_p: float = None):
     """
     构建 WSI-LLaVA 推理 pipeline。
 
     Args:
         model, tokenizer: 来自 load_llava_model
-        agent_type: "coop" (4-agent pipeline) 或 "comp" (single agent)
+        agent_type: "rma" (4-agent pipeline) 或 "hsa" (single agent)
         temperature: 生成温度
         top_p: nucleus sampling
     Returns:
         (generate_fn, pipeline_or_agent)
     """
     from src.services.llava_agents import (
-        CooperativePipelineLLaVA,
-        OmniPathologistAgentLLaVA,
+        RMATopologyLLaVA,
+        HSATopologyLLaVA,
         generate_response,
         load_pt_image,
     )
@@ -122,10 +122,10 @@ def build_llava_pipeline(model, tokenizer, agent_type: str = "coop",
         return generate_response(model, tokenizer, prompt, img,
                                  temperature=temperature, top_p=top_p, **kw)
 
-    if agent_type == "coop":
-        agent = CooperativePipelineLLaVA(generate_fn=_gen)
-    elif agent_type == "comp":
-        agent = OmniPathologistAgentLLaVA(generate_fn=_gen)
+    if agent_type == "rma":
+        agent = RMATopologyLLaVA(generate_fn=_gen)
+    elif agent_type == "hsa":
+        agent = HSATopologyLLaVA(generate_fn=_gen)
     else:
         raise ValueError(f"Unknown agent_type: {agent_type}")
 

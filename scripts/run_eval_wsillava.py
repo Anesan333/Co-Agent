@@ -28,7 +28,7 @@ from llava.allocator import Allocator
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.evaluation.runner import evaluate_system_outputs, print_results
 from src.services.llava_agents import (
-    CooperativePipelineLLaVA,
+    RMATopologyLLaVA,
     generate_response,
     load_pt_image,
 )
@@ -54,8 +54,8 @@ def main():
     parser.add_argument("--question-file", type=str,
                         default="data/wsi-bench/questions/Test.jsonl")
     parser.add_argument("--max-samples", type=int, default=None)
-    parser.add_argument("--mode", type=str, default="coop",
-                        choices=["coop", "single"])
+    parser.add_argument("--mode", type=str, default="rma",
+                        choices=["rma", "single"])
     parser.add_argument("--temperature", type=float, default=0.3)
     parser.add_argument("--filter-task", type=str, default=None,
                         help="Only run questions of this task type (e.g. 'Report')")
@@ -72,10 +72,10 @@ def main():
     model.eval()
     print("Model loaded.")
 
-    # Build COOP agent (for --mode coop)
+    # Build RMA agent (for --mode rma)
     def _gen(prompt, img, **kw):
         return generate_response(model, tokenizer, prompt, img, **kw)
-    coop = CooperativePipelineLLaVA(generate_fn=_gen)
+    rma = RMATopologyLLaVA(generate_fn=_gen)
 
     # 2. Load questions
     with open(args.question_file) as f:
@@ -119,8 +119,8 @@ def main():
 
         try:
             image_feat = load_pt_image(str(pt_path))
-            if args.mode == "coop":
-                output = coop.run(image_feat, prompt)
+            if args.mode == "rma":
+                output = rma.run(image_feat, prompt)
             else:
                 output = generate_response(model, tokenizer, prompt, image_feat)
         except Exception as e:

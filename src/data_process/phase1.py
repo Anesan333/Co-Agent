@@ -5,8 +5,8 @@ Phase 1: 流程验证 (experiment_plan.md Section 12)
 
 功能:
   prepare()     — 从 Report_matched 选 25 张 slide，排除重叠，保存 JSON
-  infer()       — COOP/COMP 推理 (复用 CooperativePipelineLLaVA, OmniPathologistAgentLLaVA)
-  build_pairs() — 构建 DPO 偏好对 (复用 CoopCompAgent)
+  infer()       — RMA/HSA 推理 (复用 RMATopologyLLaVA, HSATopologyLLaVA)
+  build_pairs() — 构建 DPO 偏好对 (复用 TopologyPreferenceBuilder)
   train()       — 生成训练命令 (复用 dpo_v2.sh 的 swift 配置)
 
 用法:
@@ -26,13 +26,15 @@ from typing import List, Dict, Tuple
 import torch
 import numpy as np
 
+from configs.dpo_config import DPO_MARGIN_THRESHOLD
+
 ROOT = Path(__file__).resolve().parent.parent.parent  # /workspace/yuyu
 DEFAULT_OUTPUT = ROOT / "results" / "phase1_validation"
 
 # ── 固定参数 ──
 SEED = 42
 N_TRAIN, N_TEST = 20, 5
-MARGIN = 0.05
+MARGIN = DPO_MARGIN_THRESHOLD
 TEMP = 0.2
 
 # Test(all) 重叠 — 必须排除
@@ -64,18 +66,18 @@ def _load_model():
 
 
 def _make_agents(model, tokenizer):
-    """复用 CooperativePipelineLLaVA + OmniPathologistAgentLLaVA."""
+    """复用 RMATopologyLLaVA + HSATopologyLLaVA."""
     from src.services.llava_agents import (
-        CooperativePipelineLLaVA, OmniPathologistAgentLLaVA, generate_response, load_pt_image,
+        RMATopologyLLaVA, HSATopologyLLaVA, generate_response, load_pt_image,
     )
-    from src.prompts.llava_prompts import COOP_ROLES, COMP_PROMPT
+    from src.prompts.llava_prompts import RMA_ROLES, HSA_PROMPT
 
     def _gen(prompt, img, **kw):
         return generate_response(model, tokenizer, prompt, img, **kw)
 
-    coop = CooperativePipelineLLaVA(generate_fn=_gen, roles=COOP_ROLES)
-    comp = OmniPathologistAgentLLaVA(generate_fn=_gen, system_prompt=COMP_PROMPT)
-    return coop, comp, load_pt_image
+    rma = RMATopologyLLaVA(generate_fn=_gen, roles=RMA_ROLES)
+    hsa = HSATopologyLLaVA(generate_fn=_gen, system_prompt=HSA_PROMPT)
+    return rma, hsa, load_pt_image
 
 
 def _run_inference(agent, allocator, dataset, mode, seed=None, temp=TEMP):
@@ -95,7 +97,7 @@ def _run_inference(agent, allocator, dataset, mode, seed=None, temp=TEMP):
         pt_path = str(feat_dir / item["image"])
         try:
             img = _load_pt(pt_path, allocator)
-            out = (agent.run(img, item["prompt"]) if mode == "coop"
+            out = (agent.run(img, item["prompt"]) if mode == "rma"
                    else agent.generate(img, item["prompt"], temperature=temp))
         except Exception as e:
             print(f"  ✗ [{i+1}/{len(dataset)}] {item['question_id']}: {e}", flush=True)
@@ -157,70 +159,70 @@ def cmd_prepare(output_dir: Path = DEFAULT_OUTPUT):
 
 
 def cmd_infer(output_dir: Path = DEFAULT_OUTPUT):
-    """Steps 1.2-1.4: COOP + COMP(seed42) + COMP(seed123) 推理."""
+    """Steps 1.2-1.4: RMA + HSA(seed42) + HSA(seed123) 推理."""
     with open(output_dir / "train_data.json") as f:
         train_data = json.load(f)
 
     model, tokenizer, allocator = _load_model()
-    coop, comp, _ = _make_agents(model, tokenizer)
+    rma, hsa, _ = _make_agents(model, tokenizer)
 
-    # COOP
-    print("\n── COOP(seed=42) ──")
-    coop_preds = _run_inference(coop, allocator, train_data, "coop", seed=SEED)
-    _save_jsonl(output_dir / "coop_seed42.jsonl", coop_preds)
+    # RMA
+    print("\n── RMA(seed=42) ──")
+    rma_preds = _run_inference(rma, allocator, train_data, "rma", seed=SEED)
+    _save_jsonl(output_dir / "coop_seed42.jsonl", rma_preds)
 
-    # COMP seed=42
-    print("\n── COMP(seed=42) ──")
-    comp42 = _run_inference(comp, allocator, train_data, "comp", seed=42)
-    _save_jsonl(output_dir / "comp_seed42.jsonl", comp42)
+    # HSA seed=42
+    print("\n── HSA(seed=42) ──")
+    hsa42 = _run_inference(hsa, allocator, train_data, "hsa", seed=42)
+    _save_jsonl(output_dir / "comp_seed42.jsonl", hsa42)
 
-    # COMP seed=123
-    print("\n── COMP(seed=123) ──")
-    comp123 = _run_inference(comp, allocator, train_data, "comp", seed=123)
-    _save_jsonl(output_dir / "comp_seed123.jsonl", comp123)
+    # HSA seed=123
+    print("\n── HSA(seed=123) ──")
+    hsa123 = _run_inference(hsa, allocator, train_data, "hsa", seed=123)
+    _save_jsonl(output_dir / "comp_seed123.jsonl", hsa123)
 
-    # Verify COMP outputs differ
-    same = sum(1 for a, b in zip(comp42, comp123)
+    # Verify HSA outputs differ
+    same = sum(1 for a, b in zip(hsa42, hsa123)
                if a["output"].strip() == b["output"].strip())
-    print(f"\n  COMP 输出差异: {len(comp42) - same}/{len(comp42)} different")
-    if same == len(comp42):
+    print(f"\n  HSA 输出差异: {len(hsa42) - same}/{len(hsa42)} different")
+    if same == len(hsa42):
         print("  ⚠️  SELF-DPO 不可行: 换 seed 后输出完全相同! 检查 temperature.")
 
     del model, tokenizer; gc.collect(); torch.cuda.empty_cache()
-    return coop_preds, comp42, comp123
+    return rma_preds, hsa42, hsa123
 
 
 def cmd_build_pairs(output_dir: Path = DEFAULT_OUTPUT):
-    """Steps 1.5-1.6: ComPO 和 Self-DPO 偏好对构建 (复用 CoopCompAgent)."""
+    """Steps 1.5-1.6: CTPL 和 ITPL 偏好对构建 (复用 TopologyPreferenceBuilder)."""
     coop_path = output_dir / "coop_seed42.jsonl"
-    comp42_path = output_dir / "comp_seed42.jsonl"
-    comp123_path = output_dir / "comp_seed123.jsonl"
+    hsa42_path = output_dir / "comp_seed42.jsonl"
+    hsa123_path = output_dir / "comp_seed123.jsonl"
 
-    for p in [coop_path, comp42_path, comp123_path]:
+    for p in [coop_path, hsa42_path, hsa123_path]:
         if not p.exists():
             raise FileNotFoundError(f"Missing: {p}. Run 'infer' first.")
 
-    from src.data_process.dpo_builder import CoopCompAgent
+    from src.data_process.dpo_builder import TopologyPreferenceBuilder
 
-    coop_preds = _load_jsonl(coop_path)
-    comp42 = _load_jsonl(comp42_path)
-    comp123 = _load_jsonl(comp123_path)
+    rma_preds = _load_jsonl(coop_path)
+    hsa42 = _load_jsonl(hsa42_path)
+    hsa123 = _load_jsonl(hsa123_path)
 
-    agent = CoopCompAgent(weights=None, margin_threshold=MARGIN)
+    agent = TopologyPreferenceBuilder(weights=None, margin_threshold=MARGIN)
 
-    # ComPO: COOP vs COMP(seed42)
-    print("\n── ComPO: COOP vs COMP ──")
-    compo_data = agent.run(coop_preds, comp42,
-                           output_path=str(output_dir / "compo_dpo_train.json"),
+    # CTPL: RMA vs HSA(seed42)
+    print("\n── CTPL: RMA vs HSA ──")
+    compo_data = agent.run(rma_preds, hsa42,
+                           output_path=str(output_dir / "ctpl_train.json"),
                            save_intermediate=True)
-    _print_stats("ComPO", compo_data)
+    _print_stats("CTPL", compo_data)
 
-    # Self-DPO: COMP(seed42) vs COMP(seed123)
-    print("\n── Self-DPO: COMP(42) vs COMP(123) ──")
-    selfdpo_data = agent.run(comp42, comp123,
+    # ITPL: HSA(seed42) vs HSA(seed123)
+    print("\n── ITPL: HSA(42) vs HSA(123) ──")
+    selfdpo_data = agent.run(hsa42, hsa123,
                              output_path=str(output_dir / "selfdpo_dpo_train.json"),
                              save_intermediate=True)
-    _print_stats("Self-DPO", selfdpo_data)
+    _print_stats("ITPL", selfdpo_data)
 
     return compo_data, selfdpo_data
 
@@ -242,8 +244,8 @@ def cmd_train(output_dir: Path = DEFAULT_OUTPUT):
     )
 
     for name, data_file in [
-        ("ComPO-DPO", output_dir / "compo_dpo_train.json"),
-        ("Self-DPO", output_dir / "selfdpo_dpo_train.json"),
+        ("CTPL-DPO", output_dir / "ctpl_train.json"),
+        ("ITPL", output_dir / "selfdpo_dpo_train.json"),
     ]:
         out = output_dir / "checkpoints" / name.lower().replace("-", "_")
         cmd = (f"CUDA_VISIBLE_DEVICES=0 {swift} {common} "
@@ -258,8 +260,8 @@ def cmd_train(output_dir: Path = DEFAULT_OUTPUT):
 def cmd_test(output_dir: Path = DEFAULT_OUTPUT):
     """Step 1.8: 5 test slides 上验证 Base + DPO 推理.
 
-    已有: test_base_coop.jsonl, test_base_comp.jsonl (Base 推理已完成)
-    待做: ComPO-DPO + COOP, ComPO-DPO + COMP, Self-DPO + COMP
+    已有: test_base_rma.jsonl, test_base_hsa.jsonl (Base 推理已完成)
+    待做: CTPL-DPO + RMA, CTPL-DPO + HSA, ITPL + HSA
     """
     from peft import PeftModel
 
@@ -268,8 +270,8 @@ def cmd_test(output_dir: Path = DEFAULT_OUTPUT):
 
     # Find latest checkpoints
     ckpt_dir = output_dir / "checkpoints"
-    compo_cps = sorted((ckpt_dir / "compo_dpo").rglob("checkpoint-*")) if (ckpt_dir / "compo_dpo").exists() else []
-    self_cps = sorted((ckpt_dir / "self_dpo").rglob("checkpoint-*")) if (ckpt_dir / "self_dpo").exists() else []
+    compo_cps = sorted((ckpt_dir / "ctpl").rglob("checkpoint-*")) if (ckpt_dir / "ctpl").exists() else []
+    self_cps = sorted((ckpt_dir / "itpl").rglob("checkpoint-*")) if (ckpt_dir / "itpl").exists() else []
 
     if not compo_cps and not self_cps:
         print("  No checkpoints found. Run 'train' first.")
@@ -277,8 +279,8 @@ def cmd_test(output_dir: Path = DEFAULT_OUTPUT):
 
     # Load fresh model for each LoRA (ensure independent)
     for lora_name, cps, modes in [
-        ("compo_dpo", compo_cps, ["coop", "comp"]),
-        ("self_dpo", self_cps, ["comp"]),
+        ("ctpl", compo_cps, ["rma", "hsa"]),
+        ("itpl", self_cps, ["hsa"]),
     ]:
         if not cps:
             continue
@@ -287,10 +289,10 @@ def cmd_test(output_dir: Path = DEFAULT_OUTPUT):
 
         model, tokenizer, allocator = _load_model()
         model = PeftModel.from_pretrained(model, cp).eval()
-        coop, comp, _ = _make_agents(model, tokenizer)
+        rma, hsa, _ = _make_agents(model, tokenizer)
 
         for mode in modes:
-            agent = coop if mode == "coop" else comp
+            agent = rma if mode == "rma" else hsa
             label = f"{lora_name}+{mode.upper()}"
             preds = _run_inference(agent, allocator, test_data, mode, seed=SEED, temp=TEMP)
             _save_jsonl(output_dir / f"test_{lora_name}_{mode}.jsonl", preds)
@@ -314,10 +316,10 @@ def _load_jsonl(path):
 
 def _print_stats(label, dpo_data):
     n = len(dpo_data)
-    coops = sum(1 for p in dpo_data if "coop" in str(p.get("metadata", {}).get("winner", "")).lower())
+    rmas = sum(1 for p in dpo_data if "rma" in str(p.get("metadata", {}).get("winner", "")).lower())
     margins = [p.get("metadata", {}).get("margin", 0) for p in dpo_data]
     print(f"  {label}: {n} pairs")
-    print(f"    COOP wins: {coops}/{n}, COMP wins: {n - coops}/{n}")
+    print(f"    RMA wins: {rmas}/{n}, HSA wins: {n - rmas}/{n}")
     if margins:
         margins.sort()
         print(f"    margin: mean={sum(margins)/len(margins):.4f} "

@@ -3,11 +3,11 @@
 DPO 模型评估 — 复用 llava_agents + evaluation.runner.
 
 用法:
-  python scripts/eval_dpo.py --mode coop --lora none          # Base+COOP
-  python scripts/eval_dpo.py --mode comp --lora none          # Base+COMP
-  python scripts/eval_dpo.py --mode coop --lora compo_dpo     # ComPO-DPO+COOP
-  python scripts/eval_dpo.py --mode comp --lora compo_dpo     # ComPO-DPO+COMP
-  python scripts/eval_dpo.py --mode comp --lora self_dpo      # Self-DPO+COMP
+  python scripts/eval_dpo.py --mode rma --lora none          # Base+RMA
+  python scripts/eval_dpo.py --mode hsa --lora none          # Base+HSA
+  python scripts/eval_dpo.py --mode rma --lora ctpl     # CTPL-DPO+RMA
+  python scripts/eval_dpo.py --mode hsa --lora ctpl     # CTPL-DPO+HSA
+  python scripts/eval_dpo.py --mode hsa --lora itpl      # ITPL+HSA
 """
 import json, sys, time, gc, argparse
 from pathlib import Path
@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT / "lib/LLaVA"))
 OUT = ROOT / "results/phase4_eval"
 CKPT_DIR = ROOT / "results/phase3_preference_data/checkpoints"
 LORA_PATHS = {
-    "compo_dpo": str(CKPT_DIR / "compo_dpo/v0-20260722-132540/checkpoint-423"),
-    "self_dpo": str(CKPT_DIR / "self_dpo/v0-20260722-132517/checkpoint-79"),
+    "ctpl": str(CKPT_DIR / "ctpl/v0-20260722-132540/checkpoint-423"),
+    "itpl": str(CKPT_DIR / "itpl/v0-20260722-132517/checkpoint-79"),
 }
 
 TEMP = 0.2
@@ -29,8 +29,8 @@ TEMP = 0.2
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--mode", required=True, choices=["coop", "comp"])
-    p.add_argument("--lora", default="none", choices=["none", "compo_dpo", "self_dpo", "custom"])
+    p.add_argument("--mode", required=True, choices=["rma", "hsa", "samp"])
+    p.add_argument("--lora", default="none", choices=["none", "ctpl", "itpl", "custom"])
     p.add_argument("--lora-path", type=str, default="", help="Custom LoRA checkpoint path")
     p.add_argument("--output-dir", type=str, default="", help="Custom output directory")
     p.add_argument("--max-samples", type=int, default=0)
@@ -83,16 +83,25 @@ def main():
         model.eval()
         print(f"LoRA loaded: {args.lora}")
 
-    from src.services.llava_agents import (CooperativePipelineLLaVA, OmniPathologistAgentLLaVA,
-                                            generate_response, load_pt_image)
-    from src.prompts.llava_prompts import COOP_ROLES, COMP_PROMPT
+    from src.services.llava_agents import (RMATopologyLLaVA, HSATopologyLLaVA,
+                                            SingleAgentMultiPromptLLaVA,
+                                            generate_response, generate_response_multiturn,
+                                            load_pt_image)
+    from src.prompts.llava_prompts import RMA_ROLES, HSA_PROMPT, SSA_SYSTEM_PROMPT, SSA_STAGE_PROMPTS
 
     def _gen(prompt, img, **kw):
         return generate_response(model, tokenizer, prompt, img, **kw)
+    def _gen_mt(messages, img, **kw):
+        return generate_response_multiturn(model, tokenizer, messages, img, **kw)
 
-    agent = (CooperativePipelineLLaVA(generate_fn=_gen, roles=COOP_ROLES)
-             if args.mode == "coop"
-             else OmniPathologistAgentLLaVA(generate_fn=_gen, system_prompt=COMP_PROMPT))
+    if args.mode == "rma":
+        agent = RMATopologyLLaVA(generate_fn=_gen, roles=RMA_ROLES)
+    elif args.mode == "samp":
+        agent = SingleAgentMultiPromptLLaVA(generate_multiturn_fn=_gen_mt,
+                                            system_prompt=SSA_SYSTEM_PROMPT,
+                                            stage_prompts=SSA_STAGE_PROMPTS)
+    else:
+        agent = HSATopologyLLaVA(generate_fn=_gen, system_prompt=HSA_PROMPT)
 
     # Run inference
     name = f"{'base' if args.lora == 'none' else args.lora}_{args.mode}"
@@ -107,9 +116,12 @@ def main():
         matched += 1
         try:
             img = load_pt_image(str(pt_index[ik]), allocator)
-            out = (agent.run(img, q["prompt"], temperature=TEMP)
-                   if args.mode == "coop"
-                   else agent.generate(img, q["prompt"], temperature=TEMP))
+            if args.mode == "rma":
+                out = agent.run(img, q["prompt"], temperature=TEMP)
+            elif args.mode == "samp":
+                out = agent.generate_report(img, q["prompt"], temperature=TEMP)
+            else:
+                out = agent.generate(img, q["prompt"], temperature=TEMP)
         except Exception as e:
             print(f"  E[{i}]: {e}", flush=True)
             out = ""
