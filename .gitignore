@@ -1,32 +1,8 @@
-# Data files
-*.json
-*.jsonl
+# 数据、模型权重、推理结果（大文件 / 可再生，不入库）
+Compo/data/
+Compo/models/
+Compo/output/
 
-# Model / checkpoint dirs
-checkpoints/
-dinov2_features/
-projection_checkpoints/
-
-# Data dirs
-data/
-lib/
-brca_pathclaw/
-tcga_data/
-tcga_svs/
-WSI_features/
-WSI-LLaVA/
-WSI-VQA/
-
-# Results
-results/
-results_data/
-
-# Python cache
+# Python 缓存
 __pycache__/
 *.pyc
-
-# Claude config
-.claude/
-
-# Git
-.git/
