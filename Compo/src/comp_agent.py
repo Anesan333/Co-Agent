@@ -1,20 +1,26 @@
 # =====================================================================
 # 竞争智能体 (Competitive Agent)
 # =====================================================================
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from transformers import AutoProcessor, AutoModelForCausalLM
-from typing import List, Dict, Optional, Tuple, Any
-from PIL import Image
+from typing import Optional
+
+from base_llava import WSILLavaAgent
 
 
-class OmniRadiologistAgent(BaseAgent):
+class OmniRadiologistAgent:
     """全能放射科医生智能体（竞争者）：绕过中间步骤，端到端生成整体诊断输出。"""
-    def __init__(self, model, processor, device="cuda"):
+    def __init__(self, model_path: str, device: str = "cuda", lora_adapter_path: Optional[str] = None):
         role_prompt = (
-            "You are a Senior Attending Radiologist with 30 years of experience. Provide a holistic, "
-            "end-to-end diagnosis directly from the image pixels. Produce a comprehensive report (Findings "
-            "and Impression) by synthesizing visual and clinical information."
+            "You are a pathology diagnosis agent. Analyze the whole-slide features and produce "
+            "a concise integrated pathology report. Output exactly two sections: 'Findings:' "
+            "describing the relevant morphology and abnormalities, and 'Impression:' stating "
+            "the most likely diagnosis. Do not add text before 'Findings:'."
         )
-        super().__init__(model, processor, role_prompt, device)
+        self.llava = WSILLavaAgent(
+            model_path=model_path,
+            role_prompt=role_prompt,
+            device=device,
+            lora_adapter_path=lora_adapter_path,
+        )
+
+    def generate(self, wsi_feature: str, context: str, **kwargs) -> str:
+        return self.llava.generate(wsi_feature, context, **kwargs)

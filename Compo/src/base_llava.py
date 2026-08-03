@@ -1,6 +1,6 @@
 import os
 
-os.environ["CUDA_VISIBLE_DEVICES"] = "1"
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
 import torch
 from typing import Optional
@@ -34,6 +34,7 @@ class WSILLavaAgent:
         conv_mode: str = "llava_v1",
         load_4bit: bool = False,
         load_8bit: bool = False,
+        lora_adapter_path: Optional[str] = None,
     ):
         disable_torch_init()
 
@@ -57,7 +58,13 @@ class WSILLavaAgent:
             device=device,
         )
 
-        self.model.eval()
+        # 可选：加载并合并 DPO LoRA adapter
+        if lora_adapter_path is not None:
+            from peft import PeftModel
+
+            self.model = PeftModel.from_pretrained(self.model, lora_adapter_path).merge_and_unload()
+
+        self.model = self.model.half().eval()
 
     def load_wsi_feature(self, feature_path: str) -> torch.Tensor:
         """
@@ -105,9 +112,16 @@ class WSILLavaAgent:
             dtype=torch.float16,
         )
 
-    def build_prompt(self, context: str) -> str:
+    def build_prompt(
+        self,
+        context: str,
+        role_prompt: Optional[str] = None,
+    ) -> str:
         """
         按照 WSI-LLaVA 训练时使用的 llava_v1 模板构造 Prompt。
+
+        role_prompt 允许在单次生成时临时指定角色提示词；
+        为 None 时使用构造时的 self.role_prompt，行为与原来一致。
         """
 
         if self.model.config.mm_use_im_start_end:
@@ -123,8 +137,11 @@ class WSILLavaAgent:
 
         conversation = conv_templates[self.conv_mode].copy()
 
-        if self.role_prompt:
-            conversation.system = self.role_prompt
+        effective_role_prompt = (
+            role_prompt if role_prompt is not None else self.role_prompt
+        )
+        if effective_role_prompt:
+            conversation.system = effective_role_prompt
 
         conversation.append_message(
             conversation.roles[0],
@@ -142,13 +159,14 @@ class WSILLavaAgent:
         self,
         wsi_feature: str,
         context: str,
+        role_prompt: Optional[str] = None,
         max_new_tokens: int = 512,
         temperature: float = 0.2,
         top_p: Optional[float] = None,
         num_beams: int = 1,
     ) -> str:
         feature = self.load_wsi_feature(wsi_feature)
-        prompt = self.build_prompt(context)
+        prompt = self.build_prompt(context, role_prompt)
 
         input_ids = tokenizer_image_token(
             prompt,

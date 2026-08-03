@@ -2,6 +2,8 @@
 Compo/data/
 Compo/models/
 Compo/output/
+Compo/output-dpo-wsillava/
+Compo/output-dpo-wsillava-v2/
 
 # Python 缓存
 __pycache__/
