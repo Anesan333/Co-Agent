@@ -1,6 +1,19 @@
 import os
+import sys
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+
+# 必须使用 WSI-LLaVA 自带的 llava 包：它的 CLIPVisionTower 会把 WSI 特征
+# 直接透传（image_feature = image），而 pip 安装的官方 llava-1.2.2 会跑真实
+# CLIP，把 [576, 1024] 特征当图片处理，在生成时直接崩溃。这里在 import llava
+# 之前把 WSI_LLAVA 插入 sys.path 首位，避免依赖外部 PYTHONPATH。
+_WSILLAVA_ROOT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "WSI-LLaVA",
+    "WSI_LLAVA",
+)
+if os.path.isdir(_WSILLAVA_ROOT) and _WSILLAVA_ROOT not in sys.path:
+    sys.path.insert(0, _WSILLAVA_ROOT)
 
 import torch
 from typing import Optional
